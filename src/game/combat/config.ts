@@ -207,6 +207,8 @@ export interface CombatTunables {
     rocketSpeed: number;
     /** Homing turn rate (1/s, blend factor per second). */
     rocketTurn: number;
+    /** Proximity fuse (m from the target's chest) for locked rockets. */
+    proxRadius: number;
     rocketDamage: number;
     splashRadius: number;
     splashDamage: number;
@@ -429,13 +431,14 @@ export const combatTunables: CombatTunables = {
     refire: 0.9,
   },
   swarm: {
-    paintTime: 0.2,
+    paintTime: 0.15,
     paintConeDeg: 8,
     paintRange: 70,
     maxLocks: 6,
-    rocketSpeed: 30,
-    rocketTurn: 5,
-    rocketDamage: 16,
+    rocketSpeed: 36,
+    rocketTurn: 9,
+    proxRadius: 1.2,
+    rocketDamage: 22,
     splashRadius: 2.5,
     splashDamage: 10,
     knock: 9,

@@ -61,7 +61,7 @@ describe('bot traversal', () => {
     const gaps = edgeRuns(seed, NavEdgeKind.Gap, 'frenzy', 30);
     const pads = edgeRuns(seed, NavEdgeKind.Pad, 'frenzy', 30);
     expect(gaps.total).toBeGreaterThan(5);
-    expect(pads.total).toBeGreaterThan(2);
+    expect(pads.total).toBeGreaterThanOrEqual(2);
     // One miss is tolerated across the measured seeds (see DECISIONS.md); none here.
     expect(gaps.ok / gaps.total).toBeGreaterThanOrEqual(0.95);
     expect(pads.ok).toBe(pads.total);

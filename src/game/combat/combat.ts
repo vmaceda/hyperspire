@@ -827,6 +827,7 @@ export class CombatSystem {
       if (p.kind === ProjKind.Saw && p.bounces >= t.buzzhound.homeAfter) this.home(p, dt, t.buzzhound.homeRange, t.buzzhound.homeTurn);
       else if (p.kind === ProjKind.Rocket && p.target >= 0) this.homeOn(p, this.fighters[p.target]!, dt, t.swarm.rocketTurn);
       else if (p.mod & (1 << ModId.Homing)) this.home(p, dt, t.overclock.homingRange, 4);
+      if (!p.active) continue; // proximity fuse
       if (p.kind === ProjKind.Shard) p.vy -= this.mt.gravity * 0.35 * dt;
       else if (p.kind === ProjKind.Knot) p.vy -= this.mt.gravity * this.controller.gravityScale * t.knot.gravity * dt;
       else if (p.kind === ProjKind.Grenade) p.vy -= this.mt.gravity * this.controller.gravityScale * dt;
@@ -1060,7 +1061,28 @@ export class CombatSystem {
 
   private repulseAt(owner: number, x: number, y: number, z: number): void {
     const k = this.t.knot;
-    this.splash(x, y, z, k.repulseRadius, k.repulseDamage, owner, WeaponId.GravityKnot, k.repulseKnock);
+    // Not a plain splash: a singularity has pulled its victims onto the core, where the
+    // chest-from-blast vector is nearly vertical. The repulse throws them out sideways:
+    // horizontal direction from the core (away from the owner when dead centre), knock
+    // scaled by 1 - d / radius, plus a fixed lift.
+    const own = owner >= 0 ? this.fighters[owner] : undefined;
+    for (const o of this.fighters) {
+      if (!o.alive) continue;
+      const cy = o.s.y + o.s.height * 0.5;
+      let dx = o.s.x - x;
+      let dz = o.s.z - z;
+      const d = Math.max(0, Math.hypot(dx, cy - y, dz) - this.t.hitRadius);
+      if (d >= k.repulseRadius || !this.world.lineOfSight(x, y, z, o.s.x, cy, o.s.z, this.hit)) continue;
+      let h = Math.hypot(dx, dz);
+      if (h < 0.3) {
+        dx = own && own !== o ? x - own.s.x : 1;
+        dz = own && own !== o ? z - own.s.z : 0;
+        h = Math.hypot(dx, dz) || 1;
+      }
+      const f = 1 - d / k.repulseRadius;
+      const kn = k.repulseKnock * (0.5 + 0.5 * f);
+      this.damage(o, owner, k.repulseDamage * f, WeaponId.GravityKnot, 0, (dx / h) * kn, 5, (dz / h) * kn);
+    }
     this.emit(E.Knot, owner, -1, WeaponId.GravityKnot, 3, 0, x, y, z);
   }
 
@@ -1167,6 +1189,14 @@ export class CombatSystem {
     const tx = o.s.x - p.x;
     const ty = o.s.y + o.s.height * 0.5 - p.y;
     const tz = o.s.z - p.z;
+    // Proximity fuse for seeking rockets: a homing missile with a finite turn radius
+    // (speed / turn, about 4 m) can circle a dodging target forever; inside proxRadius
+    // of the chest it counts as a direct hit.
+    if (p.kind === ProjKind.Rocket && tx * tx + ty * ty + tz * tz < this.t.swarm.proxRadius ** 2) {
+      this.damage(o, p.owner, this.t.swarm.rocketDamage, WeaponId.SwarmHive);
+      this.explodeRocket(p, o.id);
+      return;
+    }
     this.steer(p, tx, ty, tz, Math.min(1, turn * dt));
   }
 

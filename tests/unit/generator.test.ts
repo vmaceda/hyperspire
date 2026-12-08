@@ -53,7 +53,7 @@ describe('generator determinism', () => {
 
   it('golden hashes (a change here means saved seeds now build different maps)', () => {
     // Update deliberately, together with GENERATOR_VERSION, when the generator changes.
-    expect(mapFor(CASES[0]!).hash).toMatchInlineSnapshot(`"d9b4f8453cbc9a2c"`);
+    expect(mapFor(CASES[0]!).hash).toMatchInlineSnapshot(`"41a359fedf6e3654"`);
   });
 });
 

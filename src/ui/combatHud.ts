@@ -10,7 +10,7 @@
  * DOM writes happen only when a value changes.
  */
 import type { CombatSystem } from '../game/combat/combat';
-import { POWERUP_NAMES, WEAPON_IDS, WEAPON_INFO } from '../game/combat/config';
+import { POWERUP_NAMES, WEAPON_IDS, WEAPON_INFO, WeaponId } from '../game/combat/config';
 import { CombatEventType as E, EventFlag, type CombatEvent, type Fighter } from '../game/combat/types';
 import type { Callout } from '../audio/announcer';
 import { fighterColor } from '../render/combatView';
@@ -193,7 +193,7 @@ export class CombatHud {
     // ---- Crosshair, charge, hit marker ----
     const style = info?.crosshair ?? 'dot';
     this.set('cross', style, () => (this.el.reticle!.dataset.style = style));
-    const chargeT = w === 6 ? t.rail.chargeTime : t.gauntlet.chargeTime;
+    const chargeT = w === WeaponId.PrismRail ? t.rail.chargeTime : t.gauntlet.chargeTime;
     const charge = me.charge >= 0 ? Math.min(1, me.charge / chargeT) : 0;
     const cs = charge.toFixed(2);
     this.set('charge', cs, () => {

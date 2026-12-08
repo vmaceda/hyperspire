@@ -843,9 +843,21 @@ export class BotBrain {
     return sys.traceWorld(x, y + 1, z, 0, -1, 0, depth) < depth;
   }
 
+  /** Floor within 7 m below every point 3 m and 6 m out along the eight compass
+   *  directions: a strafing jump or a dodge (14 m/s for ~0.45 s) carries about 6 m. */
   private safeAround(sys: CombatSystem): boolean {
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      if (!this.safeDir(sys, Math.cos(a), Math.sin(a))) return false;
+    }
+    return true;
+  }
+
+  /** Floor below 2, 4 and 6 m along the unit direction (x, z): the reach of a dodge. */
+  private safeDir(sys: CombatSystem, x: number, z: number): boolean {
     const s = this.f.s;
-    return this.floorAhead(sys, s.x + 3, s.y, s.z, 7) && this.floorAhead(sys, s.x - 3, s.y, s.z, 7) && this.floorAhead(sys, s.x, s.y, s.z + 3, 7) && this.floorAhead(sys, s.x, s.y, s.z - 3, 7);
+    for (let r = 2; r <= 6; r += 2) if (!this.floorAhead(sys, s.x + x * r, s.y, s.z + z * r, 7)) return false;
+    return true;
   }
 
   private visible(sys: CombatSystem, o: Fighter): boolean {
@@ -996,11 +1008,10 @@ export class BotBrain {
         px = -px;
         pz = -pz;
       }
-      const look = 3;
-      if (!this.floorAhead(sys, s.x + px * look, s.y, s.z + pz * look, 7)) {
+      if (!this.safeDir(sys, px, pz)) {
         px = -px;
         pz = -pz;
-        if (!this.floorAhead(sys, s.x + px * look, s.y, s.z + pz * look, 7)) return;
+        if (!this.safeDir(sys, px, pz)) return;
       }
       this.dodgeToward(px, pz);
       this.stats.evades++;
@@ -1014,7 +1025,7 @@ export class BotBrain {
       const dz = s.z - o.s.z;
       const d = Math.hypot(dx, dz) || 1;
       const side = this.strafeDir;
-      if (this.floorAhead(sys, s.x + (-dz / d) * side * 3, s.y, s.z + (dx / d) * side * 3, 7)) {
+      if (this.safeDir(sys, (-dz / d) * side, (dx / d) * side)) {
         this.dodgeToward((-dz / d) * side, (dx / d) * side);
         this.stats.evades++;
       }

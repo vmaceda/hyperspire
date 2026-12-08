@@ -29,104 +29,7 @@ import { botTunables } from '../../src/ai/bot';
 import { matchTunables } from '../../src/game/match';
 import { navFromData } from '../../src/render/mapOverlays';
 
-const DT = 1 / 60;
-const mt = movementTunables;
-
-// =======================================================================================
-// Harness
-
-function level(boxes: BoxDef[] = []): LevelDef {
-  return {
-    name: 'arena',
-    boxes: [{ min: [-80, -1, -80], max: [80, 0, 80], kind: SurfaceKind.Floor }, ...boxes],
-    ramps: [],
-    pads: [],
-    rings: [],
-    anchors: [],
-    teleporters: [],
-    signs: [],
-    spawn: { pos: [0, 0, 0], yaw: 0 },
-    killY: -50,
-  };
-}
-
-const spawn = (x: number, z: number): SpawnDef => ({ pos: [x, 0, z], yaw: 0, node: 0, team: -1 });
-
-interface Arena {
-  sys: CombatSystem;
-  frames: InputFrame[];
-  prevHeld: number[];
-  /** Every event seen since the arena was made. */
-  log: CombatEvent[];
-}
-
-function arena(boxes: BoxDef[] = [], t: Partial<CombatTunables> = {}, spawns: SpawnDef[] = [spawn(0, 0)], team = false): Arena {
-  const lv = level(boxes);
-  const world = new CollisionWorld(buildLevelGeometry(lv));
-  const controller = new PlayerController(world, lv, mt);
-  const sys = new CombatSystem(world, controller, lv, { ...structuredClone(combatTunables), ...t }, mt, { spawns, items: [], team });
-  return { sys, frames: [], prevHeld: [], log: [] };
-}
-
-/** Add a fighter standing at (x, z), facing yaw, no spawn protection. */
-function fighter(a: Arena, name: string, x: number, z: number, yaw = 0, team = -1): Fighter {
-  const f = a.sys.addFighter(name, team, false, makePlayerState(a.sys.level, mt));
-  place(f, x, 0, z);
-  f.s.yaw = yaw;
-  f.protectT = 0;
-  a.frames.push(emptyFrame());
-  a.prevHeld.push(0);
-  return f;
-}
-
-function place(f: Fighter, x: number, y: number, z: number): void {
-  Object.assign(f.s, { x, y, z, vx: 0, vy: 0, vz: 0, grounded: true });
-  Object.assign(f.prev, f.s);
-}
-
-function give(a: Arena, f: Fighter, w: WeaponId): void {
-  f.owned |= 1 << w;
-  f.ammo[w] = WEAPON_INFO[w]!.maxAmmo;
-  f.weapon = f.switchTo = w;
-  f.switchT = 0;
-  f.charge = -1;
-}
-
-const eyeY = (f: Fighter): number => f.s.y + f.s.height - 0.18;
-
-/** Point fighter f's view at world point (x, y, z). */
-function aimAt(f: Fighter, x: number, y: number, z: number): void {
-  const dx = x - f.s.x;
-  const dy = y - eyeY(f);
-  const dz = z - f.s.z;
-  f.s.yaw = Math.atan2(-dx, -dz);
-  f.s.pitch = Math.atan2(dy, Math.hypot(dx, dz));
-}
-
-const chest = (o: Fighter): [number, number, number] => [o.s.x, o.s.y + o.s.height * 0.55, o.s.z];
-
-/** Step the arena once. `held[i]` is the action mask fighter i holds this tick. */
-function step(a: Arena, held: number[] = []): CombatEvent[] {
-  for (let i = 0; i < a.frames.length; i++) {
-    const fr = a.frames[i]!;
-    const h = held[i] ?? 0;
-    Object.assign(fr, emptyFrame());
-    fr.held = h;
-    fr.pressed = h & ~a.prevHeld[i]!;
-    fr.released = a.prevHeld[i]! & ~h;
-    a.prevHeld[i] = h;
-  }
-  a.sys.step(a.frames, DT);
-  const out: CombatEvent[] = [];
-  for (let k = 0; k < a.sys.eventCount; k++) out.push({ ...a.sys.events[k]! });
-  a.log.push(...out);
-  return out;
-}
-
-const FIRE = bit(Action.Fire);
-const ALT = bit(Action.AltFire);
-const of = (log: CombatEvent[], type: number): CombatEvent[] => log.filter((e) => e.type === type);
-const sum = (log: CombatEvent[], target: number): number => of(log, E.Hit).filter((e) => e.b === target).reduce((s, e) => s + e.value, 0);
+import { DT, mt, arena, spawn, fighter, place, give, eyeY, aimAt, chest, step, FIRE, ALT, of, sum, type Arena } from './combatHarness';
 
 // =======================================================================================
 // Time to kill
@@ -172,6 +75,10 @@ describe('time to kill', () => {
     ['Doorbreaker', { w: WeaponId.Doorbreaker, range: 5, input: hold }],
     ['Buzzhound', { w: WeaponId.Buzzhound, range: 12, input: hold }],
     ['Arc Lance', { w: WeaponId.ArcLance, range: 15, input: hold }],
+    ['Gravity Knot', { w: WeaponId.GravityKnot, range: 10, input: hold }],
+    ['Swarm Hive (paint, release)', { w: WeaponId.SwarmHive, range: 20, input: (i) => (i % 64 < 56 ? FIRE : 0) }],
+    ['Echo Repeater', { w: WeaponId.EchoRepeater, range: 20, input: hold }],
+    ['Drop Cannon', { w: WeaponId.DropCannon, range: 8, input: hold }],
   ];
   const results: Record<string, number> = {};
   for (const [name, c] of standard) {
