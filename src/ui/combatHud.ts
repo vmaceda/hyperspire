@@ -83,10 +83,11 @@ export class CombatHud {
       <div class="ch-count"></div>
       <div class="ch-results"></div>
       <div class="ch-mod"></div>
+      <div class="ch-muts"></div>
       <div class="ch-white"></div>`;
     parent.appendChild(root);
     this.root = root;
-    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board', 'match', 'clock', 'teams', 'hype', 'count', 'results', 'beat', 'locks', 'mod', 'white']) {
+    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board', 'match', 'clock', 'teams', 'hype', 'count', 'results', 'beat', 'locks', 'mod', 'white', 'muts']) {
       this.el[k] = root.querySelector(`.ch-${k}`) as HTMLElement;
     }
     this.el.slots!.addEventListener('pointerdown', (e) => {
@@ -96,6 +97,11 @@ export class CombatHud {
       e.stopPropagation();
       this.onSlot(Number(t.dataset.slot));
     });
+  }
+
+  /** Active mutators, listed under the match strip. */
+  setMutators(names: string[]): void {
+    this.el.muts!.textContent = names.join(' · ');
   }
 
   /** Last Light white-out: opacity 0..1 (driven by main from the blast distance). */

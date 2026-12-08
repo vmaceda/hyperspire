@@ -26,6 +26,7 @@ import type { NavGraph } from '../world/nav/navGraph';
 import type { ModeId } from '../world/gen/types';
 import { RngRoot } from '../core/rng';
 import { Match, MatchPhase, type MatchTunables } from './match';
+import { has, mutateMovement, MutatorId, Mutators, mutatorTunables, type MutatorTunables } from './mutators';
 
 /** One bot seat, for benches and tests that pick the line-up themselves. */
 export interface Seat {
@@ -54,6 +55,9 @@ export interface MatchSetup extends CombatSetup {
   noPlayer?: boolean;
   /** Explicit line-up instead of the seeded roster. */
   seats?: Seat[];
+  /** Mutator bitmask (see mutators.ts) and its tunables. */
+  mutators?: number;
+  mutatorTunables?: MutatorTunables;
 }
 
 /** How many bots a match gets: explicit count, else Duel 1, else the map's players - 1. */
@@ -91,6 +95,8 @@ export class GameSim {
   /** Player state at the previous tick, for render interpolation. */
   prev: PlayerState;
   tick = 0;
+  /** Active mutators (null when none). */
+  readonly mutators: Mutators | null = null;
   /** Debug noclip camera (Phase 0 flyer); when on, the player is frozen. */
   noclip = false;
   readonly flyer = new DebugFlyer(makeFlyerState());
@@ -106,17 +112,22 @@ export class GameSim {
 
   constructor(
     readonly level: LevelDef,
-    readonly tunables: MovementTunables,
+    public tunables: MovementTunables,
     private readonly flyerTunables: FlyerTunables,
     readonly match: MatchSetup | null = null,
   ) {
     this.world = new CollisionWorld(buildLevelGeometry(level));
+    const mask = match?.mutators ?? 0;
+    const mutT = match?.mutatorTunables ?? mutatorTunables;
+    // Mutators edit tunables, so a mutated match works on copies (the debug panel's
+    // live objects stay as they were for the next match).
+    this.tunables = tunables = mutateMovement(mask, tunables, mutT);
     this.controller = new PlayerController(this.world, level, tunables);
     this.player = makePlayerState(level, tunables);
     this.prev = { ...this.player };
     if (!match) return;
 
-    const combat = new CombatSystem(this.world, this.controller, level, match.combatTunables, tunables, match);
+    const combat = new CombatSystem(this.world, this.controller, level, mask ? structuredClone(match.combatTunables) : match.combatTunables, tunables, match);
     this.combat = combat;
     const nav = match.nav && match.goals.length ? new BotNav(match.nav, match.goals, level.zones, level.pads) : null;
     this.botNav = nav;
@@ -160,8 +171,20 @@ export class GameSim {
     const spots = items
       .map((it) => [it.pos[0], it.pos[1], it.pos[2]] as [number, number, number])
       .sort((a, b) => Math.hypot(a[0] - cx, a[2] - cz) - Math.hypot(b[0] - cx, b[2] - cz))
-      .slice(0, 2);
+      .slice(0, 4);
     this.matchState = new Match(match.mode, match.team, match.match, new RngRoot(`${match.seed}|match`, 1).stream('hype'), this.controller, spots);
+    if (mask) {
+      let lowest = Infinity;
+      if (match.nav) for (let n = 0; n < match.nav.nodes.length / 3; n++) lowest = Math.min(lowest, match.nav.nodes[n * 3 + 1]!);
+      if (!Number.isFinite(lowest)) lowest = Math.min(...match.spawns.map((s) => s.pos[1]));
+      const mut = new Mutators(mask, mutT, combat, new RngRoot(`${match.seed}|mutators`, 1).stream('mut'), match.spawns, lowest);
+      this.mutators = mut;
+      this.matchState.baseGravity = mut.gravity;
+      this.controller.gravityScale = mut.gravity;
+      if (has(mask, MutatorId.OneShotRails)) this.matchState.specials = false;
+      // The loadout hook arrived after the first spawns: apply it now.
+      for (const f of combat.fighters) combat.applyLoadoutHook?.(f);
+    }
     // Clear the setup's respawn events so the first frame does not announce them.
     combat.eventCount = 0;
   }
@@ -177,6 +200,8 @@ export class GameSim {
 
   step(f: InputFrame, dt: number): void {
     this.tick++;
+    // Turbo: each tick covers more game time (the fixed tick rate is unchanged).
+    if (this.mutators) dt *= this.mutators.timeScale;
     const c = this.combat;
     const m = this.matchState;
     if (c && m) {
@@ -205,6 +230,7 @@ export class GameSim {
       }
       c.step(this.frames, dt);
       m.step(c, dt);
+      if (this.mutators && m.live) this.mutators.step(dt);
       // Brains hear about frags, pickups and respawns.
       for (let k = 0; k < c.eventCount; k++) {
         const e = c.events[k]!;

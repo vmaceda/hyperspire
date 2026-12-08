@@ -153,6 +153,26 @@ export class CombatSystem {
 
   /** Mutators override the spawn loadout (One-Shot Rails, Mirror Match, Glass Cannons). */
   applyLoadoutHook: ((f: Fighter) => void) | null = null;
+  /** Height under which the floor is deadly (Floor is Lava); bots avoid it. */
+  hazardY = -Infinity;
+  /** Mutators can rule out spawns (Floor is Lava). */
+  spawnOk: ((sp: SpawnDef) => boolean) | null = null;
+
+  /**
+   * Add a temporary item (Supply Drops, Last Light, crates, pinata drops), reusing an
+   * expired temporary slot so the list does not grow over a long match. Returns its index.
+   */
+  addTempItem(code: number, sub: number, x: number, y: number, z: number, life: number): number {
+    for (let i = 0; i < this.items.length; i++) {
+      const it = this.items[i]!;
+      if (it.temp && it.respawnT === Infinity) {
+        Object.assign(it, { code, sub, x, y, z, respawnT: 0, life, respawn: undefined, hx: x, hy: y, hz: z });
+        return i;
+      }
+    }
+    this.items.push({ code, sub, x, y, z, respawnT: 0, temp: true, life, hx: x, hy: y, hz: z });
+    return this.items.length - 1;
+  }
 
   // =====================================================================================
   // Beat clock: the sim owns musical time so the Drop Cannon is deterministic; the
@@ -398,7 +418,7 @@ export class CombatSystem {
   }
 
   /** Environmental damage (falls, molten floors): credited to a recent attacker if any. */
-  private envDamage(f: Fighter, dmg: number): void {
+  envDamage(f: Fighter, dmg: number): void {
     const credit = f.lastAttacker >= 0 && this.time - f.lastAttackT < CREDIT_WINDOW ? f.lastAttacker : -1;
     if (!f.alive) return;
     f.s.health -= dmg;
@@ -500,7 +520,9 @@ export class CombatSystem {
         if (d < 2) blocked = true;
         if (this.enemies(f, o)) minD = Math.min(minD, d);
       }
-      const score = (blocked ? -1e6 : 0) + Math.min(minD, 200);
+      // Unsafe spawns (under the lava of Floor is Lava) only when nothing else is left.
+      const unsafe = this.spawnOk && !this.spawnOk(sp) ? -1e7 : 0;
+      const score = unsafe + (blocked ? -1e6 : 0) + Math.min(minD, 200);
       if (score > bestScore) {
         bestScore = score;
         best = sp;

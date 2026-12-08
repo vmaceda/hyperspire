@@ -310,6 +310,7 @@ export class BotBrain {
     this.shieldT = Math.max(0, this.shieldT - dt);
     this.celebrateT = Math.max(0, this.celebrateT - dt);
     this.clumsyT = Math.max(0, this.clumsyT - dt);
+    for (let i = 0; i < this.badItemT.length; i++) if (this.badItemT[i]! > 0) this.badItemT[i]! -= dt;
     this.pathAge += dt;
 
     const tgt = this.target >= 0 ? sys.fighters[this.target]! : null;
@@ -714,6 +715,8 @@ export class BotBrain {
   }
 
   private vexJump = false;
+  /** Seconds left to skip each item the planner could not route to (by item index). */
+  private readonly badItemT: number[] = [];
   private aimPoint = { x: 0, y: 0, z: 0 };
 
   /** Signature aim overrides: beam your own orb (Overload), rail through your shard. */
@@ -888,8 +891,10 @@ export class BotBrain {
     return sys.traceWorld(x, y + 0.2, z, 0, -1, 0, 14) < 14;
   }
 
+  /** Floor within `depth` below (x, y, z), and not under the lava (Floor is Lava). */
   private floorAhead(sys: CombatSystem, x: number, y: number, z: number, depth: number): boolean {
-    return sys.traceWorld(x, y + 1, z, 0, -1, 0, depth) < depth;
+    const d = sys.traceWorld(x, y + 1, z, 0, -1, 0, depth);
+    return d < depth && y + 1 - d > sys.hazardY + 0.2;
   }
 
   /** Floor within 7 m below every point 3 m and 6 m out along the eight compass
@@ -1205,7 +1210,7 @@ export class BotBrain {
     for (let i = 0; i < sys.items.length; i++) {
       const it = sys.items[i]!;
       const n = i < this.itemNodes.length ? this.itemNodes[i]! : nav.index.nearest(it.x, it.y, it.z);
-      if (n < 0) continue;
+      if (n < 0 || it.y < sys.hazardY + 0.2 || (this.badItemT[i] ?? 0) > 0) continue;
       const eta = nav.roughTime(from, n);
       const ready = it.respawnT === 0 || (p.itemTiming && it.respawnT < eta + 1 && it.respawnT < 12);
       if (!ready) continue;
@@ -1305,7 +1310,13 @@ export class BotBrain {
         return;
       }
     }
-    if (goal === Goal.Roam && (pathDone || this.goal !== Goal.Roam)) node = nav.goals[this.rng.int(0, nav.goals.length - 1)]!;
+    if (goal === Goal.Roam && (pathDone || this.goal !== Goal.Roam)) {
+      // A few tries for a roam goal above the lava (Floor is Lava); usually the first.
+      for (let k = 0; k < 6; k++) {
+        node = nav.goals[this.rng.int(0, nav.goals.length - 1)]!;
+        if (nav.nav.y(node) > sys.hazardY + 0.2) break;
+      }
+    }
     else if (goal === Goal.Roam) return;
     if (node < 0) return;
     this.goal = goal;
@@ -1328,6 +1339,13 @@ export class BotBrain {
         this.pathAge = 0;
         this.stuckT = 0;
         this.lastProgress = Infinity;
+      } else {
+        // No route (out of the planner's reach from here): set the item aside for a
+        // while and drop the goal, so the next decision picks something else.
+        if (item >= 0) this.badItemT[item] = 8;
+        this.goal = Goal.None;
+        this.goalScore = 0;
+        this.goalNode = -1;
       }
     }
   }

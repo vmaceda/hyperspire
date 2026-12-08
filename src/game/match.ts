@@ -109,8 +109,10 @@ export class Match {
   superT = 0;
   /** Item index of the Last Light on the map (-1 none). */
   superItem = -1;
-  /** Chaos Crates on/off (mutators and tests turn them off). */
+  /** Chaos Crates and Last Light drops on/off (One-Shot Rails turns them off). */
   specials = true;
+  /** Gravity scale outside Low Gravity spectacles (the Low Gravity mutator lowers it). */
+  baseGravity = 1;
   readonly limits: ModeLimits;
 
   constructor(
@@ -268,7 +270,7 @@ export class Match {
     this.spectacle = id;
     this.spectacleT = h.spectacleTime;
     this.hype = 0;
-    if (id === SpectacleId.LowGravity) this.controller.gravityScale = h.lowGravityScale;
+    if (id === SpectacleId.LowGravity) this.controller.gravityScale = h.lowGravityScale * this.baseGravity;
     else this.supplyDrop(sys);
     sys.emit(E.Spectacle, -1, -1, 0, id, 1, 0, 0, 0);
     if (this.specials) this.dropSuper(sys);
@@ -291,7 +293,7 @@ export class Match {
   }
 
   private endSpectacle(sys: CombatSystem): void {
-    if (this.spectacle === SpectacleId.LowGravity) this.controller.gravityScale = 1;
+    if (this.spectacle === SpectacleId.LowGravity) this.controller.gravityScale = this.baseGravity;
     for (const i of this.dropItems) {
       const it = sys.items[i];
       if (it) it.respawnT = Infinity;
@@ -316,15 +318,6 @@ export class Match {
   }
 
   private addTemp(sys: CombatSystem, code: number, sub: number, p: [number, number, number], life: number): number {
-    // Reuse an expired temporary slot so the item list does not grow over a long match.
-    for (let i = 0; i < sys.items.length; i++) {
-      const it = sys.items[i]!;
-      if (it.temp && it.respawnT === Infinity) {
-        Object.assign(it, { code, sub, x: p[0], y: p[1], z: p[2], respawnT: 0, life, respawn: undefined, hx: p[0], hy: p[1], hz: p[2] });
-        return i;
-      }
-    }
-    sys.items.push({ code, sub, x: p[0], y: p[1], z: p[2], respawnT: 0, temp: true, life, hx: p[0], hy: p[1], hz: p[2] });
-    return sys.items.length - 1;
+    return sys.addTempItem(code, sub, p[0], p[1], p[2], life);
   }
 }

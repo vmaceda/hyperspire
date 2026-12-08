@@ -42,6 +42,7 @@ import { dailySeed, normalizeSeed, randomSeed } from './core/seed';
 import { mapUrl, rememberSeed, SeedScreen, type MapChoice } from './ui/seedScreen';
 import type { MapActions } from './ui/debugPanel';
 import { combatTunables, PowerupId, WeaponId } from './game/combat/config';
+import { has, MUTATORS, MutatorId, parseMutators } from './game/mutators';
 import { botTunables } from './ai/bot';
 import { matchTunables, MatchPhase } from './game/match';
 import { CombatEventType as E, EventFlag, ItemCode, type CombatEvent } from './game/combat/types';
@@ -89,6 +90,8 @@ const THEME_IDS = Object.keys(THEMES) as ThemeId[];
 const modeParam = params.get('mode') as ModeId | null;
 // ?bots=N&tier=T override the bot count and skill tier (also in the debug panel).
 if (params.has('bots')) botTunables.count = Math.max(0, Math.min(11, Number(params.get('bots')) || 0));
+/** Mutators for the next match: `?mut=lowgrav,turbo` or the debug panel. */
+const mutatorChoice = { mask: parseMutators(params.get('mut')) };
 if (params.has('tier')) botTunables.tier = Math.max(1, Math.min(8, Number(params.get('tier')) || 4));
 const themeParam = params.get('theme') as ThemeId | null;
 let choice: MapChoice = {
@@ -221,6 +224,7 @@ const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim
   match: matchTunables,
   audio: audioTunables,
   restart: () => lastApply && applyLevel(...lastApply),
+  mutators: mutatorChoice,
 });
 const seedScreen = new SeedScreen(app, () => choice, (c) => {
   seedScreen.toggle(false);
@@ -273,9 +277,22 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
         nav: navFromData(map),
         goals: [...map.items.map((i) => i.node), ...map.spawns.map((s) => s.node)],
         seed: map.seed,
+        mutators: mutatorChoice.mask,
       }
     : null;
   sim = new GameSim(structuredClone(level), movementTunables, config.flyer, match);
+  // Floor is Lava: a glowing plane that follows the sim's lava height.
+  if (lavaMesh) {
+    renderer.scene.remove(lavaMesh);
+    lavaMesh.geometry.dispose();
+    lavaMesh = null;
+  }
+  if (sim.mutators && has(sim.mutators.mask, MutatorId.FloorIsLava)) {
+    lavaMesh = new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2), lavaMat);
+    lavaMesh.visible = false;
+    renderer.scene.add(lavaMesh);
+  }
+  combatHud.setMutators(sim.mutators ? MUTATORS.filter((_, i) => sim.mutators!.mask & (1 << i)).map((m) => m.name) : []);
   if (sim.combat) {
     combatView = new CombatView(sim.combat, 0);
     combatView.onStep = (x, y, z) => audio.play('step', 0.35, 0.9 + ((x * 13) % 1) * 0.2, { x, y, z });
@@ -380,6 +397,8 @@ const KICK: Record<number, number> = {
 };
 
 let whiteT = 0;
+let lavaMesh: THREE.Mesh | null = null;
+const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff4a1a, transparent: true, opacity: 0.85, toneMapped: false });
 
 /** Colour of a temporary drop: Last Light white, Chaos Crate mint, weapons in their colour. */
 function tempColor(code: number, sub: number): number {
@@ -773,6 +792,12 @@ const driver = new FrameDriver((frameDt, now) => {
     }
   }
   combatView?.update(a, now / 1000, frameDt);
+  if (lavaMesh && sim.mutators) {
+    const y = sim.mutators.lavaY;
+    lavaMesh.visible = Number.isFinite(y);
+    if (lavaMesh.visible) lavaMesh.position.y = y;
+    lavaMat.color.setHSL(0.03, 1, 0.5 + 0.08 * Math.sin(now / 300));
+  }
   if (meF) viewModel.update(meF, frameDt, now / 1000, rc.reducedMotion);
   viewModel.root.visible = !!meF && meF.alive && !sim.noclip;
   audio.listener(pose.x, pose.y, pose.z, pose.yaw, pose.pitch);

@@ -2,6 +2,7 @@
  * Live debug panel (F1 or the backquote key). Binds directly to the tunable objects,
  * so every change takes effect on the next tick.
  */
+import { MUTATORS } from '../game/mutators';
 import GUI from 'lil-gui';
 import type { Config } from '../core/config';
 import type { MovementTunables } from '../game/movement/tunables';
@@ -18,6 +19,8 @@ export interface CombatPanel {
   audio: AudioTunables;
   /** Rebuild the match (bot count, tier, limits). */
   restart: () => void;
+  /** Mutator mask for the next match. */
+  mutators: { mask: number };
 }
 
 export interface MapActions {
@@ -125,6 +128,17 @@ export class DebugPanel {
       mf2.add(m.hype, 'lowGravityScale', 0.1, 1, 0.05).name('Low gravity scale');
       mf2.add(cp, 'restart').name('Restart match');
       mf2.close();
+      const mu = g.addFolder('Mutators (restart the match)');
+      MUTATORS.forEach((m, i) => {
+        const o = { on: (cp.mutators.mask & (1 << i)) !== 0 };
+        mu.add(o, 'on')
+          .name(m.name)
+          .onChange((v: boolean) => {
+            cp.mutators.mask = v ? cp.mutators.mask | (1 << i) : cp.mutators.mask & ~(1 << i);
+          });
+      });
+      mu.add(cp, 'restart').name('Restart with these');
+      mu.close();
       const af = g.addFolder('Audio');
       af.add(cp.audio, 'master', 0, 1, 0.05);
       af.add(cp.audio, 'sfx', 0, 1, 0.05).name('effects');

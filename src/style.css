@@ -249,6 +249,7 @@ html, body {
 .ch-beat.on { opacity: 1; transform: scale(1); transition: transform .06s; }
 .ch-locks { position: absolute; left: -30px; top: 22px; width: 60px; text-align: center; color: #ff8a3a; font-size: 10px; letter-spacing: 2px; text-shadow: 0 0 4px #000; }
 .ch-mod { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); color: #3affb0; font-size: 12px; letter-spacing: 3px; text-shadow: 0 0 8px #3affb0; white-space: nowrap; }
+.ch-muts { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); width: 420px; text-align: center; color: #ffb03a; font-size: 10px; letter-spacing: 1.5px; line-height: 1.5; text-shadow: 0 0 6px #000; }
 .ch-white { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
 .ch-slots div.super { --c: #ffffff; }
 .ch-charge { position: absolute; width: 40px; height: 40px; left: -20px; top: -20px; border-radius: 50%; opacity: 0;

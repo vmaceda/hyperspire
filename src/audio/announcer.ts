@@ -7,6 +7,7 @@
  * The rules that choose a callout are pure (`calloutsFor`), so they are unit-tested.
  */
 import { CombatEventType, EventFlag, type CombatEvent } from '../game/combat/types';
+import { WEAPON_INFO } from '../game/combat/config';
 import type { AudioEngine } from './audio';
 
 export interface Callout {
@@ -47,6 +48,12 @@ export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
     if (e.value === 0) return [{ text: 'LAST LIGHT', voice: 'callout', priority: 5 }, { text: 'The Foreman has lit the Last Light. Middle of the map.', voice: 'foreman', priority: 0 }];
     if (e.value === 1) return [{ text: e.a === viewer ? 'You carry the Last Light. Make it count.' : 'A contestant holds the Last Light. Find cover.', voice: 'foreman', priority: 0 }];
     if (e.value === 2 && e.a !== viewer) return [{ text: 'INCOMING', voice: 'callout', priority: 4 }];
+    return [];
+  }
+  if (e.type === CombatEventType.Mutator) {
+    // value = MutatorId: 7 Mirror Match rotated to e.weapon, 5 the lava started rising.
+    if (e.value === 7) return [{ text: `MIRROR: ${WEAPON_INFO[e.weapon]?.name.toUpperCase() ?? ''}`, voice: 'callout', priority: 3 }];
+    if (e.value === 5) return [{ text: 'THE FLOOR IS LAVA', voice: 'callout', priority: 4 }, { text: 'The Foreman has opened the furnace. Seek higher ground.', voice: 'foreman', priority: 0 }];
     return [];
   }
   if (e.type === CombatEventType.Mod) {
