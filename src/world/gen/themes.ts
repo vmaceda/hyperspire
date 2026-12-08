@@ -1,0 +1,51 @@
+/**
+ * Themes: palettes plus the gameplay each theme adds (applied by the space builders as
+ * zones and surface kinds):
+ *   Neon Foundry       conveyor corridors and ring belts; molten pools in hub pits
+ *   Orbital Cathedral  low-gravity naves (atriums 0.45x, open spaces 0.6x)
+ *   Glacier Relay      ice floors in open spaces and on bridges that reward slides
+ */
+import type { ThemeId } from './types';
+
+export interface ThemePalette {
+  name: string;
+  /** Colour per SurfaceKind: Floor, Wall, Block, Platform, Tower, Ramp, Trim, Hazard, Ice, Conveyor, Accent. */
+  kinds: number[];
+  /** Grid line colour on surfaces. */
+  line: number;
+  fog: number;
+  sky: number;
+  /** Landmark crown glow. */
+  crown: number;
+  gameplay: string;
+}
+
+export const THEMES: Record<ThemeId, ThemePalette> = {
+  'neon-foundry': {
+    name: 'NEON FOUNDRY',
+    kinds: [0x2a2422, 0x3a2f2b, 0x433631, 0x3b302b, 0x4a3530, 0x463a2c, 0xff8a2a, 0xff4a10, 0x9fe8ff, 0x5c4a20, 0xffd23a],
+    line: 0xff7a1a,
+    fog: 0x1a0d08,
+    sky: 0x120805,
+    crown: 0xff9a3a,
+    gameplay: 'Conveyor floors carry you; molten pools burn.',
+  },
+  'orbital-cathedral': {
+    name: 'ORBITAL CATHEDRAL',
+    kinds: [0x24223a, 0x302c4e, 0x38335a, 0x2c3456, 0x3c3060, 0x343a56, 0xc77dff, 0xff3a6a, 0x9fe8ff, 0x3a3a5a, 0x7df9ff],
+    line: 0xb07cff,
+    fog: 0x0c0a1c,
+    sky: 0x05040f,
+    crown: 0xd59cff,
+    gameplay: 'Low-gravity naves: jumps go higher in atriums and open spaces.',
+  },
+  'glacier-relay': {
+    name: 'GLACIER RELAY',
+    kinds: [0x22303a, 0x2c3e4a, 0x344a58, 0x2a4656, 0x324a5c, 0x2e4a52, 0x7df9ff, 0xff4a4a, 0x8fd8ff, 0x3a4a5a, 0xffffff],
+    line: 0x5fe0ff,
+    fog: 0x0a141c,
+    sky: 0x050a10,
+    crown: 0xbff4ff,
+    gameplay: 'Ice floors: low friction, slide to keep your speed.',
+  },
+};

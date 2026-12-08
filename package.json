@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "seeds": "tsx tools/seed-batch.ts"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
@@ -26,6 +27,7 @@
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

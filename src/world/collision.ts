@@ -102,6 +102,22 @@ export class CollisionWorld {
       tri.closestPointToSegment(this.seg, this.triPoint, this.capPoint) < this.qR,
   };
 
+  // Any-hit segment query (line of sight): stops at the first triangle it crosses.
+  private segFar = 0;
+  private readonly segHit = new THREE.Vector3();
+  private readonly occludedCb = {
+    intersectsBounds: (b: THREE.Box3): boolean => {
+      // intersectBox returns the exit point when the origin is inside the box.
+      if (b.containsPoint(this.ray.origin)) return true;
+      const p = this.ray.intersectBox(b, this.segHit);
+      return p !== null && this.ray.origin.distanceToSquared(p) <= this.segFar * this.segFar;
+    },
+    intersectsTriangle: (tri: ExtendedTriangle): boolean => {
+      const p = this.ray.intersectTriangle(tri.a, tri.b, tri.c, false, this.segHit);
+      return p !== null && this.ray.origin.distanceTo(p) <= this.segFar;
+    },
+  };
+
   constructor(readonly geometry: THREE.BufferGeometry) {
     this.bvh = new MeshBVH(geometry, { targetLeafSize: 8 });
   }
@@ -226,6 +242,10 @@ export class CollisionWorld {
     const dz = bz - az;
     const d = Math.hypot(dx, dy, dz);
     if (d < 1e-6) return true;
-    return !this.raycast(ax, ay, az, dx, dy, dz, d - 0.05, hit);
+    void hit;
+    this.ray.origin.set(ax, ay, az);
+    this.ray.direction.set(dx / d, dy / d, dz / d);
+    this.segFar = d - 0.05;
+    return !this.bvh.shapecast(this.occludedCb);
   }
 }

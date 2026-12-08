@@ -198,6 +198,12 @@ export class PlayerController {
   private readonly wallN = new THREE.Vector3();
   private readonly hit = makeRayHit();
   private readonly launch: Launch = { vx: 0, vy: 0, vz: 0, time: 0 };
+  /** Effective gravity this tick (theme low-gravity zones scale it). */
+  private g = 20;
+  private frictionScale = 1;
+  private accelScale = 1;
+  private beltX = 0;
+  private beltZ = 0;
 
   constructor(
     readonly world: CollisionWorld,
@@ -224,6 +230,10 @@ export class PlayerController {
     s.blinkCooldownT = Math.max(0, s.blinkCooldownT - dt);
     if (wasPressed(f, Action.Jump)) s.jumpBufferT = t.jumpBuffer;
     else s.jumpBufferT = Math.max(0, s.jumpBufferT - dt);
+
+    // ---- Theme zones at the feet ----
+    this.sampleZones(s, dt);
+    if (s.health <= 0) return;
 
     // ---- Blink Disc (may teleport the player) ----
     this.updateBlink(s, f, dt);
@@ -349,9 +359,15 @@ export class PlayerController {
     if (s.grounded && s.sliding) {
       this.slideStep(s, wx, wz, dt);
     } else if (s.grounded && !jumpedThisTick) {
+      // Conveyor: friction and acceleration act relative to the belt, so standing still
+      // rides it and running against it is slower. Leaving the belt keeps its velocity.
+      s.vx -= this.beltX;
+      s.vz -= this.beltZ;
       this.friction(s, dt);
       const ws = (s.crouched ? t.crouchSpeed : t.runSpeed) * wishScale;
-      this.accelerate(s, wx, wz, ws, t.groundAccel, dt);
+      this.accelerate(s, wx, wz, ws, t.groundAccel * this.accelScale, dt);
+      s.vx += this.beltX;
+      s.vz += this.beltZ;
       // Keep ground velocity in the ground plane (walk up and down slopes).
       const vn = s.vx * s.gnx + s.vy * s.gny + s.vz * s.gnz;
       s.vx -= s.gnx * vn;
@@ -396,7 +412,7 @@ export class PlayerController {
       return;
     }
     const control = Math.max(speed, this.t.stopSpeed);
-    const drop = control * this.t.friction * dt;
+    const drop = control * this.t.friction * this.frictionScale * dt;
     const k = Math.max(0, speed - drop) / speed;
     s.vx *= k;
     s.vz *= k;
@@ -453,7 +469,7 @@ export class PlayerController {
 
   private slideStep(s: PlayerState, wx: number, wz: number, dt: number): void {
     const t = this.t;
-    const g = t.gravity;
+    const g = this.g;
     // Gravity projected onto the ground plane: accelerates you downhill.
     const ax = g * s.gnx * s.gny;
     const ay = -g + g * s.gny * s.gny;
@@ -506,7 +522,7 @@ export class PlayerController {
    */
   private move(s: PlayerState, dt: number): boolean {
     const t = this.t;
-    const g = s.grounded ? 0 : t.gravity;
+    const g = s.grounded ? 0 : this.g;
     const dist = Math.hypot(s.vx, s.vy, s.vz) * dt + 0.5 * g * dt * dt;
     const n = Math.min(12, Math.max(1, Math.ceil(dist / (t.radius * 0.5))));
     const sub = dt / n;
@@ -688,6 +704,33 @@ export class PlayerController {
       s.airTime += dt;
       if (s.y > s.peakY) s.peakY = s.y;
       if (s.sliding) this.endSlide(s);
+    }
+  }
+
+  /** Read theme zones at the feet: gravity, friction, belt and damage for this tick. */
+  private sampleZones(s: PlayerState, dt: number): void {
+    const t = this.t;
+    this.g = t.gravity;
+    this.frictionScale = 1;
+    this.accelScale = 1;
+    this.beltX = 0;
+    this.beltZ = 0;
+    const zones = this.level.zones;
+    if (!zones) return;
+    const y = s.y + 0.1;
+    for (let i = 0; i < zones.length; i++) {
+      const z = zones[i]!;
+      if (s.x < z.min[0] || s.x > z.max[0] || y < z.min[1] || y > z.max[1] || s.z < z.min[2] || s.z > z.max[2]) continue;
+      if (z.gravityScale !== undefined) this.g = t.gravity * z.gravityScale;
+      if (s.grounded) {
+        if (z.frictionScale !== undefined) this.frictionScale = z.frictionScale;
+        if (z.accelScale !== undefined) this.accelScale = z.accelScale;
+        if (z.conveyor) {
+          this.beltX = z.conveyor[0];
+          this.beltZ = z.conveyor[1];
+        }
+      }
+      if (z.damagePerSecond) this.damage(s, z.damagePerSecond * dt);
     }
   }
 
@@ -1035,7 +1078,7 @@ export class PlayerController {
       if (d2 < 64 && Math.abs(dy) < 3) s.nearPads |= 1 << i;
       if (s.padCooldownT > 0 || s.mantling) continue;
       if (d2 < PAD_RADIUS * PAD_RADIUS && dy >= -0.05 && dy <= PAD_HEIGHT && s.vy <= 1) {
-        solveLaunch(s.x, s.y, s.z, pad.target, pad.apex, t.gravity, this.launch);
+        solveLaunch(s.x, s.y, s.z, pad.target, pad.apex, this.g, this.launch);
         s.vx = this.launch.vx;
         s.vy = this.launch.vy;
         s.vz = this.launch.vz;

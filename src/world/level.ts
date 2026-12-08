@@ -22,6 +22,11 @@ export const SurfaceKind = {
   Tower: 4,
   Ramp: 5,
   Trim: 6,
+  /** Theme surfaces (Phase 2): molten hazard, ice, conveyor belt, accent guide trim. */
+  Hazard: 7,
+  Ice: 8,
+  Conveyor: 9,
+  Accent: 10,
 } as const;
 export type SurfaceKind = (typeof SurfaceKind)[keyof typeof SurfaceKind];
 
@@ -76,6 +81,22 @@ export interface SignDef {
   yaw: number;
 }
 
+/**
+ * A gameplay volume from a theme (Phase 2). Applies while the player's feet are inside.
+ * Ice: low friction and grip. Conveyor: ground movement happens relative to a moving
+ * belt. Low gravity: naves where jumps go higher. Molten: damage over time.
+ */
+export interface ZoneDef {
+  min: Vec3;
+  max: Vec3;
+  gravityScale?: number;
+  frictionScale?: number;
+  accelScale?: number;
+  /** Belt velocity (m/s, horizontal) while grounded in the zone. */
+  conveyor?: [number, number];
+  damagePerSecond?: number;
+}
+
 export interface LevelDef {
   name: string;
   boxes: BoxDef[];
@@ -86,6 +107,8 @@ export interface LevelDef {
   teleporters: TeleporterDef[];
   signs: SignDef[];
   spawn: { pos: Vec3; yaw: number };
+  /** Theme gameplay volumes (optional; the hand-built Movement Lab has none). */
+  zones?: ZoneDef[];
   /** Falling below this height respawns the player. */
   killY: number;
 }
