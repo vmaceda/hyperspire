@@ -279,7 +279,7 @@ export const combatTunables: CombatTunables = {
   },
 };
 
-/** Power-up ids. Generator power-up items use `slot % POWERUP_COUNT`. */
+/** Power-up ids. Generator power-up items use `(slot + node) % POWERUP_COUNT` (see itemFromDef). */
 export const PowerupId = { Fury: 0, Cloak: 1, Jet: 2, Overshield: 3 } as const;
 export type PowerupId = (typeof PowerupId)[keyof typeof PowerupId];
 export const POWERUP_COUNT = 4;

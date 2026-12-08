@@ -2,7 +2,7 @@
 
 A browser-first, run-and-gun arena shooter in which every stage is generated from a seed you can share by voice, such as `NEON-FERRY-ORBIT-77`. It plays with keyboard and mouse, an Xbox controller or touch, and later ships to Steam, Steam Deck, Xbox (Edge) and mobile from one TypeScript codebase.
 
-**Status: Phase 2 (generated arenas).** Every load builds a fresh arena from a seed (today's Daily Seed by default): hubs, towers, platform fields, atriums and ring runs over at least three height layers, in one of three themes, with weapons, power-ups and pickups placed and every one of them proven reachable. There is no combat yet (Phase 3): you run, jump, dodge and slide around the map. The Phase 1 MOVEMENT LAB is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
+**Status: Phase 3 (combat core).** Every load builds a fresh arena from a seed (today's Daily Seed by default) and drops you into a free-for-all against five target drones. Six weapons, each with an alt fire and a signature trick: Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance and Prism Rail. Also health, armour, power-ups, frags, respawns, a HUD with kill feed and scoreboard, synthesised sound and announcer v1. The drones are stand-ins; real bots with personalities arrive in Phase 4. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
 
 ## Run it
 
@@ -28,12 +28,16 @@ Open the printed URL. To test on a phone or an Xbox on the same network, open th
 | Slide / crouch | Ctrl or C (while running = slide) | B | SLIDE button |
 | Dodge | Shift, or double-tap a direction | LB | DODGE button, or flick on the right half |
 | Mantle | Forward + jump at a ledge | | |
-| Harpoon (sandbox) | Hold left click, aimed at a glowing anchor | RT | FIRE button |
+| Fire / alt fire | Left / right click | RT / LT | FIRE button |
+| Weapons | 1 to 6, mouse wheel | RB next, Y last weapon | WPN button |
+| Quick punch | V | RS (click) | |
+| Scoreboard | Tab (hold) | View | |
+| Harpoon (Movement Lab only) | Hold left click, aimed at a glowing anchor | RT | FIRE button |
 | Blink Disc | Q (throw, press again to teleport) | X | BLINK button |
-| Respawn (cycles spawn points) | R | Y | |
+| Respawn (after a frag: fire or jump) | R | | |
 | New random map | G | | |
 | Seed screen (type, share, Daily Seed) | M | | |
-| Overlays: nav graph, item heatmap, sightlines | 7, 8, 9 | | |
+| Overlays: nav graph, item heatmap, sightlines | F6, F7, F8 | | |
 | Noclip fly | N | | |
 | Hide help | H | | |
 | Debug panel | F1 or ` (or open with `?debug`) | | |
@@ -47,6 +51,13 @@ You can switch device at any time; the on-screen hints change to match.
 - The URL holds the current map: `?seed=PEBBLE-TITAN-HAWK-18&mode=duel&theme=glacier-relay`. Modes are `frenzy`, `duel`, `team` and `gauntlet`; themes are `neon-foundry`, `orbital-cathedral` and `glacier-relay` (left out, the seed picks one).
 - The seed screen (M) has Random, Daily Seed, Copy link and your recent seeds.
 - The debug panel's **Map generator** folder has the overlays, JSON export and the generator tunables.
+
+## Trying the combat
+
+- Weapons lie on the map; walk over one to pick it up. A second Tally Pistol makes Twin Tally.
+- The tricks: punch an incoming projectile (parry); aim at your feet with the Doorbreaker (shotgun jump, about 4 m); bounce a Buzzhound blade three times and it homes; fire an Arc Orb and hit it with the beam (Overload); fire a prism shard with the Prism Rail's alt, then rail through it (five beams).
+- The debug panel has **Combat**, **Weapons**, **Target drones** (count, reaction, aim error, turn off shooting back) and **Audio** folders. **Restart match** applies drone changes.
+- Screen shake has a slider under **Camera and comfort**; Reduced Motion turns it off.
 
 ## Trying the movement
 

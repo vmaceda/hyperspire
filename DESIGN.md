@@ -39,7 +39,7 @@ Legend: **[live]** means the value is implemented in code; most live values are 
 | Landing dip | up to 0.35 m, critically damped spring **[live]** | Scales with landing speed; off in Reduced Motion; no head bob |
 | Step-up smoothing | camera eases over the step in about 0.1 s **[live]** | Render only |
 | Crouch and slide eye height | 1.62 m standing, 0.85 m crouched, eased **[live]** | |
-| Screen shake | 100% budget | 0 to 100% slider |
+| Screen shake | 100% budget **[live]** | 0 to 100% slider; off in Reduced Motion; render only |
 
 ## Phase 0 debug camera
 
@@ -78,38 +78,65 @@ All values are **[live]** in the debug panel (F1) and live in `src/game/movement
 | Blink Disc | Thrown at 30 m/s with gravity, sticks to surfaces, press again to teleport (8 s lifetime, 0.5 s cooldown); fails safely if there is no room |
 | Fall damage | Only above 8 m, 6 per metre beyond that; never kills from full health |
 
-## Combat (Phase 3)
+## Combat (Phase 3) **[live]**
+
+Live values are in `src/game/combat/config.ts` (debug panel: Combat and Weapons).
 
 | Value | Start |
 |---|---|
-| Health | 100, overcharge to 199 |
+| Health | 100, overcharge to 199, decays 1/s above 100 |
 | Armour | 0 to 150, absorbs two thirds of damage |
-| Time to kill | 1.2 to 2.0 s standard weapons, 0.6 s power weapons |
+| Time to kill | 1.2 to 2.0 s standard weapons, 0.6 s power weapons (measured in ROADMAP.md) |
 | Self splash damage | 50% |
+| Friendly fire (team modes) | 0% |
+| Hit capsule | 0.5 m radius; head is the top 0.38 m |
+| Weapon switch | 0.2 s |
+| Respawn | 1.2 s, forced at 4 s; spawn protection 1.5 s |
+| Multi-kill window | 3 s |
+| Fall credit window | 4 s |
+| Pickups | health +25, Mega +100, armour +50 |
+| Item respawn | weapon 15 s, health 20 s, armour 25 s, ammo 20 s, Mega 55 s, power-up 60 s |
 | Fury Core | Double damage, 30 s |
 | Phase Cloak | Near-invisibility, 20 s |
 | Jet Boots | Four extra mid-air jumps, 30 s |
 | Overshield | +100 armour |
-| Overclock mod duration | 30 s |
-| Drop Cannon beat window | ±80 ms, widen to ±200 ms |
-| Last Light blast radius | 18 m |
+| Aim assist (controller, touch) | slowdown 0.5 inside 5°, range 45 m, pull 2/s |
+| Overclock mod duration | 30 s (Phase 5) |
+| Drop Cannon beat window | ±80 ms, widen to ±200 ms (Phase 5) |
+| Last Light blast radius | 18 m (Phase 5) |
 
 ## Weapons (Phases 3 and 5)
 
+Phase 3 uses slots 1 to 6 for the six weapons it ships (Prism Rail on 6). Phase 5 moves to the twelve-slot layout below.
+
 | Slot | Weapon | Key numbers |
 |---|---|---|
-| 1 | Kinetic Gauntlet | Parry returns projectile at 2× speed |
-| 2 | Tally Pistol | Alt: 3-round burst, marks target through walls for 3 s |
-| 3 | Doorbreaker | 12 pellets; slug ricochets once; shotgun jump vaults 4 m |
-| 4 | Buzzhound | Bounces up to 5 times; homes after bounce 3 within 8 m |
-| 5 | Arc Lance | Chains to up to 3 targets within 6 m |
-| 6 | Gravity Knot | Singularity lasts 3 s |
+| 1 | Kinetic Gauntlet **[live]** | Tap 26, charged 70 after 0.8 s, refire 0.45 s, reach 2.4 m, armour damage 2x; floor launch 13 m/s (1 s cooldown); parry within 3 m and 50° returns projectile at 2× speed |
+| 2 | Tally Pistol **[live]** | 12 per bolt at 110 m/s, refire 0.2 s, infinite; alt 3-round burst (10 each, 0.07 s apart) marks target through walls for 3 s; Twin Tally: refire ×0.5, damage ×0.75 |
+| 3 | Doorbreaker **[live]** | 12 pellets × 3.5 in 5°, refire 0.7 s; slug 40 ricochets once (+50%); shotgun jump vaults 4 m when aiming down within 2.6 m |
+| 4 | Buzzhound **[live]** | 28 per blade at 34 m/s, refire 0.5 s; bounces up to 5 times, ×1.12 speed and +4 damage each; homes after bounce 3 within 8 m; shield 60 dps, 1.8 m |
+| 5 | Arc Lance **[live]** | 70 dps, 30 m; chains to up to 3 targets within 6 m at 60%; orb 45 splash in 3.5 m; Overload storm 5 m, 2.5 s, 55 dps plus 40 burst |
+| 6 | Gravity Knot | Singularity lasts 3 s (Phase 5) |
 | 7 | Swarm Hive | Paints up to 6 targets |
 | 8 | Chrono Mortar | 5 m dome; slow: projectiles 25%, players 60%; haste 130%; parked rockets exit at 3× |
-| 9 | Prism Rail | Shard splits rail into 5 beams |
+| 9 | Prism Rail **[live]** | Charge 0.6 s for 45 to 100, refire 1.3 s, pierces players and one wall up to 0.7 m; shard splits rail into 5 beams (80% damage, 9° cone), two shards at a time |
 | 10 | Magnet Harpoon | Slingshot on release |
 | 11 | Echo Repeater | Echo replays last 2 s of shots |
 | 12 | Drop Cannon | Beat-synced bonus damage |
+
+## Target drones (Phase 3) **[live]**
+
+Stand-ins until the Phase 4 bots (`src/ai/drone.ts`, debug panel: Target drones).
+
+| Value | Start |
+|---|---|
+| Count | 5 |
+| Think rate | 10 Hz, staggered |
+| Turn rate | 260°/s |
+| Reaction time | 0.45 s |
+| Aim error | 4° wandering |
+| Fire cone | 7° |
+| Sight range | 55 m |
 
 ## Generator (Phase 2)
 
@@ -145,8 +172,8 @@ All values are **[live]** in the debug panel (F1) and live in `src/game/movement
 
 | Value | Start |
 |---|---|
-| Hitstop on power-weapon frags | 30 ms |
-| Frag shatter fade | 2 s |
+| Hitstop on power-weapon frags | 30 ms **[live]** |
+| Frag shatter fade | 2 s **[live]** |
 | Music tempo | 140 to 174 BPM |
 | Gauntlet Run length | 8 to 12 minutes |
 

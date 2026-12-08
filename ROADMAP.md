@@ -12,14 +12,50 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 |---|---|---|---|
 | 0. Foundation | Repo scaffold, fixed-timestep loop, seeded RNG, input abstraction (keyboard and mouse, controller, touch), debug panel, performance overlay, CI and preview deploys | A test scene runs at 60 fps on desktop and a mid-range phone; keyboard, controller and touch all move a debug camera | Approved |
 | 1. Movement sandbox | Kinematic controller (run, air control, jump, double jump, dodge, wall dodge, slide, mantle, step-up), jump pads, boost rings, harpoon anchors, Blink Disc, graybox test map, all tunable live | Dodge chains, wall dodges and slides feel crisp; movement identical at 30, 60 and 144 fps (automated replay test) | Approved |
-| 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Awaiting approval |
-| 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Not started |
+| 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Approved |
+| 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Awaiting approval |
 | 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Not started |
 | 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Not started |
 | 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Not started |
 | 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Not started |
 
-## Phase 2 deliverables (this phase)
+## Phase 3 deliverables (this phase)
+
+- `src/game/combat/`: the combat simulation, stepped at the fixed 60 Hz with movement and fully deterministic (no `Math.random`; shotgun spread is a golden-angle disc rotated per tick).
+  - **Fighters** (`types.ts`, `combat.ts`): the player and every opponent are the same `Fighter` driven by input frames through the same movement controller and weapon code. Health 100 with overcharge to 199 (decays 1/s), armour to 150 absorbing two thirds, self damage 50%, friendly fire off in team modes, 1.5 s spawn protection.
+  - **Frags and respawns**: multi-kills inside 3 s, streaks, first frag, air frags, telefrags (teleporter or Blink into someone), falls and hazard deaths credited to whoever hit you in the last 4 s. Respawn after 1.2 s (press fire, or automatic at 4 s) at the spawn farthest from enemies.
+  - **Pickups and power-ups**: weapons (a second Tally pickup gives Twin Tally), health, Mega, armour, ammo, and the four power-ups (Fury Core, Phase Cloak, Jet Boots, Overshield) on the generator's item spots, with respawn timers.
+  - **Hit registration** (`hits.ts`): hitscan rays against vertical capsules (0.5 m radius, head is the top 0.38 m); projectiles as swept spheres against the level and every capsule each tick, so fast bolts cannot tunnel.
+- `src/game/combat/weapons.ts`: six weapons, each with primary, alt fire and signature trick.
+  - Kinetic Gauntlet: tap or charged punch (breaks armour at 2x and Buzzhound shields), floor-punch launch, **parry** returns projectiles at 2x speed. Quick melee (V / RS) with any weapon.
+  - Tally Pistol: infinite bolts; 3-round burst that **marks** through walls for 3 s; **Twin Tally**.
+  - Doorbreaker: 12-pellet shotgun with knockback; ricochet slug (+50% after the bounce); **shotgun jump** vaults about 4 m.
+  - Buzzhound: blades bounce 5 times, 12% faster each time; cutting shield blocks projectiles; **homing** after the third bounce within 8 m.
+  - Arc Lance: lightning chains to 3 more targets within 6 m; Arc Orb; beam your own orb for an **Overload** storm.
+  - Prism Rail (power weapon): charge 0.6 s for 45 to 100 damage, pierces players and one thin wall; prism shard alt (two at a time); a rail through a shard **splits into five beams**.
+- `src/ai/drone.ts`: target drones, so there is someone to fight before the Phase 4 bots. Five drones path over the generator's nav graph (A*, hazards avoided), think at 10 Hz staggered, strafe, pick up items, sense ledges and recover from falls, and shoot back with turn-rate-limited, slightly wandering aim. Count, reaction, aim error and whether they shoot are in the debug panel.
+- Presentation: contestant meshes with a visor colour, mark outline and shield ring (`src/render/combatView.ts`); procedural first-person weapon models with bob, sway, recoil and charge glow (`viewModel.ts`); tracers, sparks, lightning, projectiles, storms, pooled lights, frag shatter cubes (2 s).
+- HUD (`src/ui/combatHud.ts`): health and armour, power-up timers, ammo and slots, per-weapon crosshair with charge ring, hit markers (headshot variant), damage direction, score and rank, kill feed, death screen with the killer, scoreboard (Tab / View).
+- Audio (`src/audio/`): every sound synthesised in code from presets (`synth.ts`), positional (HRTF on desktop, equal-power on touch). Announcer v1: original lines for multi-kills, streaks, air frags, telefrags and the first frag; The Foreman comments on falls and power-ups. Every line has a subtitle; the voice is Web Speech with a radio squelch.
+- Feel: 30 ms hitstop on power-weapon frags, screen shake with a 0 to 1 slider (off in Reduced Motion), view kick per weapon.
+- Aim assist for controller and touch: look slowdown over targets and a light pull, both tunable and off for mouse.
+- Debug panel: Combat, Weapons, Target drones and Audio folders; every number above is live.
+- Tests: `tests/unit/combat.test.ts` (53 tests: time to kill per weapon against the real fire code, hit registration, every alt fire and trick, damage rules, pickups, power-ups, frags, respawns, announcer rules, synth presets, whole-match determinism) and a browser e2e that plays 30 s of a match with an emulated controller and fails on any console error.
+
+Measured at the end of Phase 3 (time from the first trigger pull to the frag, every shot landing, `tests/unit/combat.test.ts`):
+
+| Weapon | Range | Time to kill |
+|---|---|---|
+| Kinetic Gauntlet (taps) | 1.6 m | 1.42 s |
+| Tally Pistol | 15 m | 1.72 s |
+| Doorbreaker | 5 m | 1.40 s |
+| Buzzhound | 12 m | 1.82 s |
+| Arc Lance | 15 m | 1.42 s |
+| Prism Rail (power) | 30 m | 0.60 s |
+
+Simulation cost: about 0.42 ms per tick for six fighters with drones (Node, one container core, `tools/dev/match.ts`). Rendering a match: 33 to 46 draw calls and about 20k triangles at 1280x720.
+
+## Phase 2 deliverables
 
 - `src/world/gen/`: the generator pipeline (see the comment at the top of `generate.ts`).
   - **Blueprint and grammar** (`grammar.ts`): mode, theme, player count and room count from the seed; a macro graph grown by START, SUBDIVIDE, CHORD and PERCH rules until arena modes have at least two independent loops. Gauntlet grows a climbing spine with looping side rooms.
