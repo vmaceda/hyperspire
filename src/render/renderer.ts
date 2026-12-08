@@ -18,6 +18,8 @@ export interface CameraPose {
   z: number;
   yaw: number;
   pitch: number;
+  /** Extra horizontal FOV in degrees (speed kick). */
+  fovKick: number;
 }
 
 const QUALITY: Record<QualityTier, { pixelRatio: number; bloom: boolean; bloomScale: number }> = {
@@ -90,7 +92,7 @@ export class Renderer {
   render(pose: CameraPose): void {
     this.resize();
     // Our FOV setting is horizontal (shooter convention); three.js wants vertical.
-    const hfov = (this.t.fov * Math.PI) / 180;
+    const hfov = ((this.t.fov + pose.fovKick) * Math.PI) / 180;
     const vfov = 2 * Math.atan(Math.tan(hfov / 2) / this.camera.aspect);
     const vfovDeg = (vfov * 180) / Math.PI;
     if (Math.abs(this.camera.fov - vfovDeg) > 1e-4) {
@@ -114,6 +116,16 @@ export class Renderer {
     this.stats.triangles = info.render.triangles;
     this.stats.geometries = info.memory.geometries;
     this.stats.textures = info.memory.textures;
+  }
+
+  /** Sky colour, fog and lights shared by every map. */
+  setupEnvironment(): void {
+    this.scene.background = new THREE.Color(0x05060c);
+    this.scene.fog = new THREE.FogExp2(0x070914, 0.008);
+    this.scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x1a1024, 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    sun.position.set(30, 60, 20);
+    this.scene.add(sun);
   }
 
   /** Remove and dispose everything in the scene (used when the seed changes). */

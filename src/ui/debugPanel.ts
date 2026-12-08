@@ -1,43 +1,94 @@
 /**
- * Live debug panel (F1 or the backquote key). Binds directly to the tunable objects in
- * core/config, so every change takes effect on the next tick.
+ * Live debug panel (F1 or the backquote key). Binds directly to the tunable objects,
+ * so every change takes effect on the next tick.
  */
 import GUI from 'lil-gui';
 import type { Config } from '../core/config';
+import type { MovementTunables } from '../game/movement/tunables';
 
 export interface DebugActions {
-  seed: string;
-  applySeed: () => void;
-  randomSeed: () => void;
-  dailySeed: () => void;
-  resetCamera: () => void;
+  respawn: () => void;
+  noclip: boolean;
+  record: () => void;
+  stopRecord: () => void;
+  play: () => void;
+  exportReplay: () => void;
+  resetMovement: () => void;
 }
 
 export class DebugPanel {
   readonly gui: GUI;
 
-  constructor(cfg: Config, actions: DebugActions) {
-    this.gui = new GUI({ title: 'HYPERSPIRE debug (F1)', width: 300 });
+  constructor(cfg: Config, mv: MovementTunables, actions: DebugActions, onNoclip: (on: boolean) => void) {
+    this.gui = new GUI({ title: 'HYPERSPIRE debug (F1)', width: 320 });
     const g = this.gui;
 
-    const seed = g.addFolder('Seed');
-    seed.add(actions, 'seed').name('Seed').listen();
-    seed.add(actions, 'applySeed').name('Apply seed');
-    seed.add(actions, 'randomSeed').name('Random seed (R)');
-    seed.add(actions, 'dailySeed').name('Daily Seed');
+    const sandbox = g.addFolder('Sandbox');
+    sandbox.add(actions, 'respawn').name('Respawn (R)');
+    sandbox.add(actions, 'noclip').name('Noclip fly (N)').listen().onChange(onNoclip);
+    sandbox.add(actions, 'record').name('● Record replay');
+    sandbox.add(actions, 'stopRecord').name('■ Stop recording');
+    sandbox.add(actions, 'play').name('▶ Play last replay');
+    sandbox.add(actions, 'exportReplay').name('Export replay JSON');
 
-    const loop = g.addFolder('Loop');
-    loop.add(cfg.loop, 'timeScale', 0, 2, 0.05).name('Time scale');
-    loop.add(cfg.loop, 'maxSubsteps', 1, 16, 1).name('Max substeps / frame');
-    loop.add(cfg.render, 'renderCapFps', { Uncapped: 0, '30 fps': 30, '60 fps': 60, '144 fps': 144 }).name('Render cap');
-    loop.close();
+    const feel = g.addFolder('Feel variants (A/B)');
+    feel.add(mv, 'dodgeVariant', ['A', 'B']).name('Dodge (A 14 m/s low, B 12 m/s floaty)');
+    feel.add(mv, 'airVariant', ['A', 'B']).name('Air (A strafe gains, B steering)');
 
-    const fly = g.addFolder('Debug camera');
-    fly.add(cfg.flyer, 'maxSpeed', 1, 40, 0.5).name('Max speed (m/s)');
-    fly.add(cfg.flyer, 'accel', 5, 200, 1).name('Accel (m/s²)');
-    fly.add(cfg.flyer, 'friction', 0, 20, 0.5).name('Friction');
-    fly.add(cfg.flyer, 'boostMultiplier', 1, 5, 0.1).name('Boost (Dodge held)');
-    fly.add(actions, 'resetCamera').name('Reset camera');
+    const ground = g.addFolder('Movement: ground and air');
+    ground.add(mv, 'runSpeed', 4, 16, 0.1).name('Run speed (m/s)');
+    ground.add(mv, 'groundAccel', 10, 200, 1).name('Ground accel (m/s²)');
+    ground.add(mv, 'friction', 0, 20, 0.1).name('Friction');
+    ground.add(mv, 'stopSpeed', 0, 6, 0.1).name('Stop speed');
+    ground.add(mv, 'crouchSpeed', 1, 8, 0.1).name('Crouch speed');
+    ground.add(mv, 'airAccelFraction', 0, 1, 0.01).name('Air accel (× ground)');
+    ground.add(mv, 'airSpeedCap', 9.5, 20, 0.1).name('Air gain cap (m/s)');
+    ground.add(mv, 'gravity', 5, 40, 0.5).name('Gravity (m/s²)');
+    ground.close();
+
+    const jump = g.addFolder('Movement: jump');
+    jump.add(mv, 'jumpApex', 0.5, 3, 0.05).name('Jump apex (m)');
+    jump.add(mv, 'doubleJumpStrength', 0, 1.2, 0.05).name('Double jump strength');
+    jump.add(mv, 'coyoteTime', 0, 0.3, 0.01).name('Coyote time (s)');
+    jump.add(mv, 'jumpBuffer', 0, 0.3, 0.01).name('Jump buffer (s)');
+    jump.close();
+
+    const dodge = g.addFolder('Movement: dodge and slide');
+    dodge.add(mv.dodgeA, 'speed', 6, 24, 0.5).name('A burst (m/s)');
+    dodge.add(mv.dodgeA, 'hop', 0, 8, 0.25).name('A hop (m/s)');
+    dodge.add(mv.dodgeA, 'wallHop', 0, 10, 0.25).name('A wall hop (m/s)');
+    dodge.add(mv.dodgeB, 'speed', 6, 24, 0.5).name('B burst (m/s)');
+    dodge.add(mv.dodgeB, 'hop', 0, 8, 0.25).name('B hop (m/s)');
+    dodge.add(mv.dodgeB, 'wallHop', 0, 10, 0.25).name('B wall hop (m/s)');
+    dodge.add(mv, 'dodgeCooldown', 0, 1, 0.01).name('Dodge cooldown (s)');
+    dodge.add(mv, 'wallDodgeReach', 0.05, 1, 0.05).name('Wall dodge reach (m)');
+    dodge.add(cfg.input, 'doubleTapDodge').name('Double-tap dodge');
+    dodge.add(cfg.input, 'doubleTapWindowMs', 100, 400, 10).name('Double-tap window (ms)');
+    dodge.add(mv, 'slideMinSpeed', 2, 12, 0.25).name('Slide min speed');
+    dodge.add(mv, 'slideMaxFlatTime', 0.2, 3, 0.05).name('Slide max on flat (s)');
+    dodge.add(mv, 'slideSteer', 0, 20, 0.5).name('Slide steering');
+    dodge.close();
+
+    const climb = g.addFolder('Movement: climb and traversal');
+    climb.add(mv, 'mantleMaxHeight', 0.6, 2, 0.05).name('Mantle max (m)');
+    climb.add(mv, 'mantleDuration', 0.1, 0.6, 0.01).name('Mantle time (s)');
+    climb.add(mv, 'stepHeight', 0.1, 0.6, 0.01).name('Step-up (m)');
+    climb.add(mv, 'boostRingImpulse', 0, 15, 0.5).name('Boost ring (m/s)');
+    climb.add(mv, 'harpoonPull', 10, 100, 1).name('Harpoon pull (m/s²)');
+    climb.add(mv, 'harpoonReel', 0, 20, 0.5).name('Harpoon reel (m/s)');
+    climb.add(mv, 'harpoonSlingshot', 1, 1.5, 0.01).name('Slingshot ×');
+    climb.add(mv, 'harpoonAnchorConeDeg', 2, 20, 0.5).name('Anchor aim cone (°)');
+    climb.add(mv, 'blinkThrowSpeed', 10, 60, 1).name('Blink throw (m/s)');
+    climb.add(mv, 'fallDamageMinHeight', 2, 20, 0.5).name('Fall damage above (m)');
+    climb.add(actions, 'resetMovement').name('Reset movement to defaults');
+    climb.close();
+
+    const comfort = g.addFolder('Camera and comfort');
+    comfort.add(cfg.render, 'fov', 80, 120, 1).name('FOV (horizontal)');
+    comfort.add(cfg.render, 'reducedMotion').name('Reduced Motion');
+    comfort.add(cfg.render, 'fovKickMax', 0, 12, 0.5).name('Speed FOV kick (°)');
+    comfort.add(cfg.render, 'landingDip').name('Landing dip');
+    comfort.close();
 
     const input = g.addFolder('Input');
     input.add(cfg.input, 'mouseCmPer360', 5, 120, 0.5).name('Mouse cm / 360°');
@@ -49,19 +100,20 @@ export class DebugPanel {
     input.add(cfg.input, 'padYawRate', 60, 600, 5).name('Stick yaw °/s');
     input.add(cfg.input, 'padPitchRate', 60, 400, 5).name('Stick pitch °/s');
     input.add(cfg.input, 'touchLookDegPerPx', 0.05, 1, 0.01).name('Touch look °/px');
-    input.add(cfg.input, 'touchStickRadius', 30, 120, 1).name('Touch stick radius');
+    input.add(cfg.input, 'touchSwipeDodge').name('Touch swipe dodge');
     input.close();
 
-    const render = g.addFolder('Render');
-    render.add(cfg.render, 'fov', 80, 120, 1).name('FOV (horizontal)');
+    const render = g.addFolder('Render and loop');
     render.add(cfg.render, 'quality', ['low', 'medium', 'high']).name('Quality tier');
     render.add(cfg.render, 'renderScale', 0.5, 1, 0.05).name('Render scale');
     render.add(cfg.render, 'bloom').name('Bloom');
     render.add(cfg.render, 'bloomStrength', 0, 3, 0.05).name('Bloom strength');
+    render.add(cfg.render, 'renderCapFps', { Uncapped: 0, '30 fps': 30, '60 fps': 60, '144 fps': 144 }).name('Render cap');
+    render.add(cfg.loop, 'timeScale', 0, 2, 0.05).name('Time scale');
     render.close();
 
-    // Hidden by default on touch-first devices so it does not cover the controls.
-    if (window.matchMedia?.('(pointer: coarse)').matches) this.gui.hide();
+    // Hidden by default so it does not cover the HUD; F1 or ?debug opens it.
+    if (!new URLSearchParams(location.search).has('debug')) this.gui.hide();
   }
 
   toggle(): void {

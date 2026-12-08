@@ -57,12 +57,19 @@ export interface InputFrame {
   pressed: number;
   /** Bitmask of actions released since the previous tick. */
   released: number;
+  /**
+   * Dodge direction from a double-tap or swipe, in move space (x strafe, y forward).
+   * Zero when the dodge came from a plain Dodge button: the sim then uses the move
+   * input, or forward if there is none.
+   */
+  dodgeX: number;
+  dodgeY: number;
   /** The device that produced the most recent input. */
   device: DeviceKind;
 }
 
 export function emptyFrame(): InputFrame {
-  return { moveX: 0, moveY: 0, lookYaw: 0, lookPitch: 0, held: 0, pressed: 0, released: 0, device: 'kbm' };
+  return { moveX: 0, moveY: 0, lookYaw: 0, lookPitch: 0, held: 0, pressed: 0, released: 0, dodgeX: 0, dodgeY: 0, device: 'kbm' };
 }
 
 export function copyFrame(src: InputFrame, dst: InputFrame): InputFrame {
@@ -73,6 +80,8 @@ export function copyFrame(src: InputFrame, dst: InputFrame): InputFrame {
   dst.held = src.held;
   dst.pressed = src.pressed;
   dst.released = src.released;
+  dst.dodgeX = src.dodgeX;
+  dst.dodgeY = src.dodgeY;
   dst.device = src.device;
   return dst;
 }

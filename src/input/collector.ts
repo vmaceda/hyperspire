@@ -78,11 +78,59 @@ export class InputCollector {
 
   // ---- Device adapter entry points -------------------------------------------------
 
-  keyDown(code: string): void {
+  /**
+   * @param timeMs event timestamp in ms (any monotonic clock); used for double-tap dodge.
+   */
+  keyDown(code: string, timeMs = -1): void {
     this.lastDevice = 'kbm';
     if (this.keysDown.has(code)) return; // ignore key repeat
     this.keysDown.add(code);
+    if (timeMs >= 0 && this.tunables.doubleTapDodge) this.checkDoubleTap(code, timeMs);
     this.refreshEdges();
+  }
+
+  private readonly lastTap: Record<string, number> = { forward: -1e9, back: -1e9, left: -1e9, right: -1e9 };
+
+  private checkDoubleTap(code: string, timeMs: number): void {
+    const m = this.bindings.moveKeys;
+    const dir = m.forward.includes(code)
+      ? 'forward'
+      : m.back.includes(code)
+        ? 'back'
+        : m.left.includes(code)
+          ? 'left'
+          : m.right.includes(code)
+            ? 'right'
+            : null;
+    if (!dir) return;
+    const last = this.lastTap[dir]!;
+    if (timeMs - last <= this.tunables.doubleTapWindowMs) {
+      const x = dir === 'right' ? 1 : dir === 'left' ? -1 : 0;
+      const y = dir === 'forward' ? 1 : dir === 'back' ? -1 : 0;
+      this.latchDodge(x, y);
+      this.lastTap[dir] = -1e9; // a third tap does not chain
+    } else {
+      this.lastTap[dir] = timeMs;
+    }
+  }
+
+  /** A directional dodge (double-tap or swipe): latched until the next tick. */
+  latchDodge(x: number, y: number): void {
+    this.dodgeX = x;
+    this.dodgeY = y;
+    this.dodgeLatched = true;
+  }
+
+  private dodgeX = 0;
+  private dodgeY = 0;
+  private dodgeLatched = false;
+
+  /** A quick swipe on the touch look area, in CSS px (y down). */
+  touchSwipe(dx: number, dy: number): void {
+    this.lastDevice = 'touch';
+    const m = Math.hypot(dx, dy);
+    if (m <= 0) return;
+    this.latchDodge(dx / m, -dy / m);
   }
 
   keyUp(code: string): void {
@@ -243,6 +291,16 @@ export class InputCollector {
     this.latchPressed = 0;
     this.latchReleased = 0;
     this.prevHeld = held;
+
+    // Directional dodge from double-tap or swipe.
+    out.dodgeX = 0;
+    out.dodgeY = 0;
+    if (this.dodgeLatched) {
+      out.pressed |= bit(Action.Dodge);
+      out.dodgeX = this.dodgeX;
+      out.dodgeY = this.dodgeY;
+      this.dodgeLatched = false;
+    }
 
     // Mouse wheel becomes one Next/Prev press per tick until drained.
     if (this.wheelSteps > 0) {

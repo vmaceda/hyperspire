@@ -2,7 +2,7 @@
 
 A browser-first, run-and-gun arena shooter in which every stage is generated from a seed you can share by voice, such as `NEON-FERRY-ORBIT-77`. It plays with keyboard and mouse, an Xbox controller or touch, and later ships to Steam, Steam Deck, Xbox (Edge) and mobile from one TypeScript codebase.
 
-**Status: Phase 0 (foundation).** What runs today is a seeded neon test arena with a free-flying debug camera. It proves the fixed-timestep loop, seeded generation, the input layer on all three device types, live tuning and performance measurement. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
+**Status: Phase 1 (movement sandbox).** What runs today is MOVEMENT LAB, a hand-built graybox map for trying every move: run, jump, double jump, dodge, wall dodge, slide, mantle, jump pads, boost rings, a teleporter, harpoon anchors and the Blink Disc. Every movement value is tunable live in the debug panel (F1), and runs can be recorded and replayed. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
 
 ## Run it
 
@@ -18,23 +18,32 @@ pnpm dev
 
 Open the printed URL. To test on a phone or an Xbox on the same network, open the "Network" URL that Vite prints.
 
-## Controls (Phase 0 debug camera)
+## Controls (movement sandbox)
 
 | Action | Keyboard and mouse | Xbox controller | Touch |
 |---|---|---|---|
 | Move | WASD | Left stick | Drag on left half |
 | Look | Mouse (click to capture) | Right stick | Drag on right half |
-| Fly up / down | Space / Ctrl or C | A / B | JUMP / SLIDE buttons |
-| Boost | Shift | LB | DODGE button |
-| New random seed | R | Y | |
-| Debug panel | F1 or ` | | |
+| Jump / double jump | Space | A | JUMP button |
+| Slide / crouch | Ctrl or C (while running = slide) | B | SLIDE button |
+| Dodge | Shift, or double-tap a direction | LB | DODGE button, or flick on the right half |
+| Mantle | Forward + jump at a ledge | | |
+| Harpoon (sandbox) | Hold left click, aimed at a glowing anchor | RT | FIRE button |
+| Blink Disc | Q (throw, press again to teleport) | X | BLINK button |
+| Respawn | R | Y | |
+| Noclip fly | N | | |
+| Hide help | H | | |
+| Debug panel | F1 or ` (or open with `?debug`) | | |
 | Performance overlay | F3 | Hold View for 2 s | |
 
 You can switch device at any time; the on-screen hints change to match.
 
-## Seeds and share links
+## Trying the movement
 
-The current seed is shown top-left and is always in the address bar (`?seed=NEON-FERRY-ORBIT-77`), so copying the URL shares the arena. `?daily` loads the Daily Seed, which is the same for everyone on a given UTC date. `?perf` opens the performance overlay on load, and `?quality=low|medium|high` sets the starting quality tier.
+- The debug panel's **Feel variants** folder switches dodge A/B and air control A/B. These are the two open feel choices for Phase 1.
+- **Sandbox** in the debug panel records a replay, plays it back and exports it as JSON.
+- **Camera and comfort** has Reduced Motion (turns off FOV kick and landing dip), FOV and the individual effects.
+- `?perf` opens the performance overlay on load, and `?quality=low|medium|high` sets the starting quality tier.
 
 ## Scripts
 

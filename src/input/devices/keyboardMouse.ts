@@ -20,7 +20,7 @@ export class KeyboardMouseDevice {
       (e) => {
         if (isTypingTarget(e.target)) return;
         if (PREVENT_DEFAULT.has(e.code)) e.preventDefault();
-        if (!e.repeat) c.keyDown(e.code);
+        if (!e.repeat) c.keyDown(e.code, e.timeStamp);
       },
       opts,
     );

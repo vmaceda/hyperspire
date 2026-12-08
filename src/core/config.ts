@@ -28,6 +28,15 @@ export interface InputTunables {
   touchStickDeadzone: number;
   /** Hold the View button this long (seconds) to toggle the performance overlay. */
   viewHoldForOverlay: number;
+  /** Double-tap a direction key to dodge. */
+  doubleTapDodge: boolean;
+  /** Max time between the two taps, ms. */
+  doubleTapWindowMs: number;
+  /** A quick swipe on the right (look) half of the screen dodges in the swipe direction. */
+  touchSwipeDodge: boolean;
+  /** Swipe must cover this many CSS px within touchSwipeMaxMs. */
+  touchSwipeMinPx: number;
+  touchSwipeMaxMs: number;
 }
 
 export interface FlyerTunables {
@@ -50,6 +59,14 @@ export interface RenderTunables {
   bloomStrength: number;
   /** 0 = uncapped. Use 30 / 60 / 144 to check frame-rate independence. */
   renderCapFps: number;
+  /** Removes all camera shake, landing dip and FOV kick. */
+  reducedMotion: boolean;
+  /** Max speed-based FOV kick, degrees. */
+  fovKickMax: number;
+  /** Speed (m/s) at which the FOV kick is at its max. */
+  fovKickFullSpeed: number;
+  /** Small camera dip on landing. */
+  landingDip: boolean;
 }
 
 export const config = {
@@ -68,6 +85,11 @@ export const config = {
     touchStickRadius: 64,
     touchStickDeadzone: 0.08,
     viewHoldForOverlay: 2,
+    doubleTapDodge: true,
+    doubleTapWindowMs: 250,
+    touchSwipeDodge: true,
+    touchSwipeMinPx: 60,
+    touchSwipeMaxMs: 180,
   } as InputTunables,
   flyer: {
     maxSpeed: 12,
@@ -83,6 +105,10 @@ export const config = {
     bloom: true,
     bloomStrength: 0.9,
     renderCapFps: 0,
+    reducedMotion: false,
+    fovKickMax: 6,
+    fovKickFullSpeed: 20,
+    landingDip: true,
   } as RenderTunables,
 };
 

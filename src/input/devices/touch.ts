@@ -24,6 +24,7 @@ export const TOUCH_BUTTONS: TouchButtonSpec[] = [
   { action: Action.Crouch, label: 'SLIDE', right: 128, bottom: 40, size: 60 },
   { action: Action.AltFire, label: 'ALT', right: 220, bottom: 110, size: 60 },
   { action: Action.Dodge, label: 'DODGE', right: 36, bottom: 160, size: 60 },
+  { action: Action.Blink, label: 'BLINK', right: 216, bottom: 196, size: 56 },
 ];
 
 export class TouchDevice {
@@ -36,6 +37,9 @@ export class TouchDevice {
   private lookId = -1;
   private lookX = 0;
   private lookY = 0;
+  private lookStartX = 0;
+  private lookStartY = 0;
+  private lookStartT = 0;
   private readonly ac = new AbortController();
   private visible = false;
 
@@ -89,8 +93,9 @@ export class TouchDevice {
       this.c.touchMove(0, 0);
     } else if (!leftHalf && this.lookId < 0) {
       this.lookId = e.pointerId;
-      this.lookX = e.clientX;
-      this.lookY = e.clientY;
+      this.lookX = this.lookStartX = e.clientX;
+      this.lookY = this.lookStartY = e.clientY;
+      this.lookStartT = e.timeStamp;
       this.c.touchLook(0, 0);
     }
   }
@@ -125,6 +130,13 @@ export class TouchDevice {
       this.c.touchMove(0, 0);
     } else if (e.pointerId === this.lookId) {
       this.lookId = -1;
+      // Quick flick on the look side = dodge in the flick direction.
+      const t = this.c.tunables;
+      const dx = e.clientX - this.lookStartX;
+      const dy = e.clientY - this.lookStartY;
+      if (t.touchSwipeDodge && e.timeStamp - this.lookStartT <= t.touchSwipeMaxMs && Math.hypot(dx, dy) >= t.touchSwipeMinPx) {
+        this.c.touchSwipe(dx, dy);
+      }
     }
   }
 

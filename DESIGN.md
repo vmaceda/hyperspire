@@ -26,7 +26,8 @@ Legend: **[live]** means the value is already implemented and tunable.
 | Touch look | 0.25 ° per CSS px **[live]** | |
 | Touch floating stick radius | 64 px **[live]** | Deadzone 0.08 **[live]** |
 | Hold View for perf overlay | 2 s **[live]** | |
-| Double-tap dodge window | 250 ms | Adjustable, can be turned off (Phase 1) |
+| Double-tap dodge window | 250 ms **[live]** | Adjustable, can be turned off **[live]** |
+| Touch swipe dodge | flick of 60 px or more within 180 ms on the look half **[live]** | Can be turned off |
 | Aim assist (controller, touch) | slowdown 0.5 near target, light magnetism | On by default (Phase 3) |
 
 ## Camera and comfort
@@ -34,8 +35,10 @@ Legend: **[live]** means the value is already implemented and tunable.
 | Value | Start | Notes |
 |---|---|---|
 | FOV | 100° horizontal **[live]** | Slider 80 to 120 |
-| Speed FOV kick | up to +6° | Off in Reduced Motion |
-| Landing dip | small | No head bob by default |
+| Speed FOV kick | up to +6° **[live]** | Ramps in from run speed (9.5 m/s) to full at 20 m/s; off in Reduced Motion |
+| Landing dip | up to 0.35 m, critically damped spring **[live]** | Scales with landing speed; off in Reduced Motion; no head bob |
+| Step-up smoothing | camera eases over the step in about 0.1 s **[live]** | Render only |
+| Crouch and slide eye height | 1.62 m standing, 0.85 m crouched, eased **[live]** | |
 | Screen shake | 100% budget | 0 to 100% slider |
 
 ## Phase 0 debug camera
@@ -49,19 +52,31 @@ Legend: **[live]** means the value is already implemented and tunable.
 
 ## Movement (Phase 1)
 
+All values are **[live]** in the debug panel (F1) and live in `src/game/movement/tunables.ts`.
+
 | Move | Start |
 |---|---|
-| Run | 9.5 m/s max, ground accel 80 m/s², friction 8 |
-| Air control | 35% of ground accel, strafe-jump gains capped at 13 m/s |
+| Gravity | 20 m/s² |
+| Run | 9.5 m/s max, ground accel 80 m/s², friction 8, stop speed 2.5 m/s |
+| Crouch walk | 4.5 m/s |
+| Air control (variant A, default) | Quake-style: 35% of ground accel, strafe-jump gains capped at 13 m/s |
+| Air control (variant B) | Direct steering toward the input; no speed gain above run speed |
 | Jump | 1.25 m apex, coyote time 100 ms, jump buffer 120 ms |
 | Double jump | 70% strength, resets on landing |
-| Dodge | 14 m/s horizontal burst with small hop, 0.35 s cooldown |
-| Wall dodge | Once per airtime |
-| Slide | Keeps momentum, accelerates downhill, 1.0 s max on flat |
-| Mantle | Ledges up to 1.2 m in 0.25 s |
+| Dodge (variant A, default) | 14 m/s horizontal burst, 3 m/s hop, 0.35 s cooldown |
+| Dodge (variant B) | 12 m/s burst, 4.5 m/s hop (floatier, longer airtime) |
+| Wall dodge | Within 0.35 m of a wall in the air, once per airtime; hop 5 m/s (A) or 6.5 m/s (B), launches along the wall normal |
+| Slide | Needs 6 m/s; keeps momentum, accelerates downhill along the slope, 1.0 s max on flat, ends below 3 m/s; steering 6 |
+| Mantle | Ledges up to 1.2 m above the feet in 0.25 s (forward + jump, or automatic in the air when holding forward) |
 | Step-up | 0.45 m |
+| Player capsule | radius 0.4 m, height 1.8 m standing, 1.0 m crouched |
+| Walkable slope | normal y ≥ 0.7 (about 45°) |
+| Jump pad | Solved launch: the arc hits its target exactly with a chosen apex; momentum is replaced; arc preview until first use |
 | Boost ring | +6 m/s along its axis |
-| Fall damage | Only above 8 m; never kills from full health |
+| Teleporter | Keeps speed, rotated to the exit facing |
+| Harpoon (sandbox: hold Fire) | 40 m range, 9° aim cone to anchors, 50 m/s² pull, reels 7 m/s, release keeps 1.15× speed (slingshot) |
+| Blink Disc | Thrown at 30 m/s with gravity, sticks to surfaces, press again to teleport (8 s lifetime, 0.5 s cooldown); fails safely if there is no room |
+| Fall damage | Only above 8 m, 6 per metre beyond that; never kills from full health |
 
 ## Combat (Phase 3)
 

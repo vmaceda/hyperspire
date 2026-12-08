@@ -10,7 +10,7 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 
 | Phase | Scope | Accept when | Status |
 |---|---|---|---|
-| 0. Foundation | Repo scaffold, fixed-timestep loop, seeded RNG, input abstraction (keyboard and mouse, controller, touch), debug panel, performance overlay, CI and preview deploys | A test scene runs at 60 fps on desktop and a mid-range phone; keyboard, controller and touch all move a debug camera | **Built; awaiting approval** |
+| 0. Foundation | Repo scaffold, fixed-timestep loop, seeded RNG, input abstraction (keyboard and mouse, controller, touch), debug panel, performance overlay, CI and preview deploys | A test scene runs at 60 fps on desktop and a mid-range phone; keyboard, controller and touch all move a debug camera | Approved |
 | 1. Movement sandbox | Kinematic controller (run, air control, jump, double jump, dodge, wall dodge, slide, mantle, step-up), jump pads, boost rings, harpoon anchors, Blink Disc, graybox test map, all tunable live | Dodge chains, wall dodges and slides feel crisp; movement identical at 30, 60 and 144 fps (automated replay test) | Not started |
 | 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Not started |
 | 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Not started |
@@ -19,7 +19,19 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 | 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Not started |
 | 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Not started |
 
-## Phase 0 deliverables (this phase)
+## Phase 1 deliverables (this phase)
+
+- `src/world/level.ts`, `src/world/collision.ts`: level format (boxes, ramps, pads, rings, anchors, teleporters, signs) merged into one BVH (three-mesh-bvh) for capsule collision, raycasts and line of sight.
+- `src/world/maps/movementLab.ts`: the hand-built MOVEMENT LAB graybox map with labelled lanes: speed strip, step and mantle ladder, 15°/30°/45° ramps, wall-dodge corridor, a tower with ledges, anchors and a roof pad, a Blink wall, a gap course over the void, and a sky garden of floating platforms linked by pads, rings, anchors and a teleporter.
+- `src/game/movement/`: the kinematic controller (run, air control, jump, double jump, dodge, wall dodge, slide, crouch, mantle, step-up, fall damage), jump pad launch solver, boost rings, teleporters, harpoon and Blink Disc. Every value is in `tunables.ts` and the debug panel.
+- Two feel variants behind toggles, for a human to choose: dodge A/B and air control A/B.
+- Dodge by Shift/LB, by double-tapping a direction (adjustable window, can be turned off) or by a touch swipe.
+- `src/game/sim.ts`, `src/game/replay.ts`: deterministic GameSim and input replays (record, play, export JSON from the debug panel).
+- `src/render/levelView.ts`: graybox rendering, pad arc previews, glowing anchors, rope and disc. Camera feel: speed FOV kick, landing dip, smoothed step-up and crouch, all off in Reduced Motion.
+- HUD: speedometer, movement state, ability pips, health, harpoon-ready crosshair, device-aware hints.
+- Tests: 64 unit tests, including the acceptance test (a scripted run is bit-identical at 30, 60 and 144 fps; a recorded replay reproduces it exactly) and every pad on the map landing on its target. The browser smoke test now also checks that a replay recorded live reproduces the run.
+
+## Phase 0 deliverables
 
 - `src/core/loop.ts`: fixed 60 Hz simulation with render interpolation and a spiral-of-death guard.
 - `src/core/rng.ts`, `src/core/seed.ts`: sfc32 RNG with independent named streams; three-word seeds; Daily Seed.

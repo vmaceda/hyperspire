@@ -81,3 +81,29 @@ html, body {
 
 /* lil-gui: keep it clear of safe areas and readable on TVs */
 .lil-gui.root { top: env(safe-area-inset-top) !important; right: env(safe-area-inset-right) !important; }
+
+/* Phase 1 movement HUD */
+.hud-hints.hidden { display: none; }
+.hud-hints b { min-width: 150px; }
+.hud-crosshair.target { width: 18px; height: 18px; margin: -9px 0 0 -9px; background: transparent; border: 2px solid #fff; box-shadow: 0 0 12px var(--cyan); }
+.hud-move {
+  position: absolute; right: calc(20px + env(safe-area-inset-right)); bottom: calc(20px + env(safe-area-inset-bottom));
+  text-align: right; font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.hud-speed { font-size: 38px; font-weight: 800; color: #fff; text-shadow: 0 0 14px rgba(34,230,255,.5); }
+.hud-speed small { font-size: 14px; color: #8a93b8; }
+.hud-state { font-size: 13px; letter-spacing: .2em; color: var(--cyan); min-height: 18px; }
+.hud-pips { margin: 6px 0; display: flex; gap: 6px; justify-content: flex-end; }
+.hud-pips span { font-size: 11px; padding: 2px 6px; border: 1px solid #2a2f3d; color: #5b6280; border-radius: 3px; }
+.hud-pips span.on { color: #05060c; background: var(--cyan); border-color: var(--cyan); }
+.hud-pips span.variant { color: var(--yellow); border-color: var(--yellow); }
+.hud-health { position: relative; width: 200px; height: 18px; margin-left: auto; background: rgba(5,6,12,.7); border: 1px solid #2a2f3d; }
+.hud-health .bar { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, #6dff9c, #22e6ff); }
+.hud-health span { position: relative; font-size: 12px; font-weight: 700; color: #05060c; padding-right: 6px; line-height: 18px; display: block; }
+.hud-replay {
+  position: absolute; top: calc(64px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: none;
+  font: 700 13px ui-monospace, monospace; letter-spacing: .15em; color: #ff5d73; background: rgba(5,6,12,.7); padding: 4px 10px; border-radius: 4px;
+}
+.hud-replay.visible { display: block; }
+.touch-ui ~ .hud .hud-move { bottom: calc(260px + env(safe-area-inset-bottom)); }
+@media (pointer: coarse) { .hud-move { bottom: calc(250px + env(safe-area-inset-bottom)); } .hud-hints { display: none; } }

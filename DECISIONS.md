@@ -30,3 +30,22 @@ One line per default chosen, with the reason. Newest phase at the bottom.
 - **The Playwright version is pinned to 1.63.0.** It matches the preinstalled browser in the cloud dev container; CI installs its own Chromium.
 - **The smoke test uses software WebGL (SwiftShader).** CI runners have no GPU. Frame-rate budgets are therefore measured on real hardware, not in CI.
 - **Two starting values not given in the brief:** a 250 ms double-tap dodge window and 0.5 aim-assist slowdown. Both are common genre defaults, recorded in DESIGN.md and to be tuned in Phases 1 and 3.
+
+## Phase 1
+
+- **Collision is a capsule against one merged BVH (three-mesh-bvh), not a physics engine.** The brief forbids a rigid body for the player; a BVH gives fast exact closest-point queries and raycasts, and the generator in Phase 2 can emit merged geometry straight into it.
+- **Moves are sub-stepped at half the capsule radius per sub-step.** A 30 m/s dodge-pad combo moves 0.5 m per tick, so without sub-steps the capsule could tunnel through 0.3 m walls.
+- **Gravity is integrated exactly (velocity Verlet: position uses the average of start and end velocity).** Jump apex then matches the tuned 1.25 m exactly at 60 Hz instead of drifting by a few centimetres.
+- **Step-up finds the step top with a downward ray, and a short "step grace" keeps the player grounded across the lip.** The first approach (lift, move, drop) snagged on box corners.
+- **Ground snap bisects downward for the floor (up to the step height) instead of a single probe.** A single probe missed on slopes and caused hopping down ramps.
+- **The slide projects velocity onto the ground plane instead of clamping vertical speed.** Clamping killed downhill acceleration.
+- **Mantle probes from the feet plus 0.1 m with reach r + 0.7 m, and works rising or falling.** Earlier probes missed ledges when arriving at the peak of a jump.
+- **Jump pads solve the launch analytically** from start, target, apex height and gravity (see `traversal.ts`), so every pad lands exactly where the level says. A unit test checks every pad on the map.
+- **In the sandbox, the harpoon is on Fire.** The Magnet Harpoon is a weapon (slot 10, Phase 5); until the arsenal exists, Fire drives it so anchors can be tested.
+- **Harpoon pull raised from a first guess of 30 to 50 m/s².** At 30 it could not lift the player to the tower ledges against gravity 20.
+- **Two feel variants are toggles, not decisions:** dodge A (14 m/s, low 3 m/s hop, per the brief) versus B (12 m/s, floatier 4.5 m/s hop), and air control A (Quake strafe gains, capped 13 m/s, per the brief) versus B (direct steering). A is the default for both; the human picks after playing.
+- **Gravity 20 m/s² and a 1.8 m capsule** were not given in the brief. A faster-than-real gravity is the arena-shooter norm and keeps jumps snappy at a 1.25 m apex.
+- **Replays store the starting player state plus one InputFrame per tick.** Because the sim is deterministic, this is enough to reproduce a run exactly, and it is the same format the netcode (Phase 7) and bot recordings can reuse.
+- **Camera effects are render-only.** FOV kick, landing dip and step smoothing read the sim but never write to it, so they cannot affect determinism, and Reduced Motion turns them off.
+- **The debug panel starts hidden** (F1 or `?debug` opens it) so it does not cover the HUD on small screens.
+- **The seed UI is parked until Phase 2.** The movement sandbox is a single hand-built map; seeds return with the generator.

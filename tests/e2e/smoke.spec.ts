@@ -1,6 +1,7 @@
 /**
- * Smoke test: boot the production build, drive the debug camera with keyboard,
- * an emulated Xbox controller and emulated touch, and fail on any console error.
+ * Smoke test: boot the production build into the movement sandbox, move the player
+ * with keyboard, an emulated Xbox controller and emulated touch, check that a live
+ * replay reproduces the run, and fail on any console error.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -12,7 +13,7 @@ interface Cam {
   pitch: number;
 }
 
-const cam = (page: Page): Promise<Cam> => page.evaluate(() => (window as any).__HYPERSPIRE__.camera as Cam);
+const cam = (page: Page): Promise<Cam> => page.evaluate(() => (window as any).__HYPERSPIRE__.player as Cam);
 const device = (page: Page): Promise<string> => page.evaluate(() => (window as any).__HYPERSPIRE__.device as string);
 const dist = (a: Cam, b: Cam): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -53,12 +54,11 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
   });
   page.on('pageerror', (e) => errors.push(String(e)));
 
-  await page.goto('./?seed=NEON-FERRY-ORBIT-77&perf&quality=low');
+  await page.goto('./?perf&quality=low');
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 30, null, { timeout: 30_000 });
 
-  // Seed comes from the URL and is shown in the HUD.
-  expect(await page.evaluate(() => (window as any).__HYPERSPIRE__.seed)).toBe('NEON-FERRY-ORBIT-77');
-  await expect(page.locator('.hud-seed')).toHaveText('SEED NEON-FERRY-ORBIT-77');
+  // The hand-built sandbox map is loaded and named in the HUD.
+  await expect(page.locator('.hud-seed')).toHaveText('MAP MOVEMENT LAB');
 
   // Something is drawn: draw calls and triangles are non-zero.
   const stats = await page.evaluate(() => (window as any).__HYPERSPIRE__.stats);
@@ -88,21 +88,19 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
   expect(after.yaw).toBeLessThan(before.yaw); // turned right
   expect(await device(page)).toBe('gamepad');
 
-  // Controller button: A (jump) flies up.
+  // Controller button: A (jump) leaves the ground.
   before = await cam(page);
   await page.evaluate(() => {
     const b = (window as any).__fakePad.buttons[0];
     b.pressed = true;
     b.value = 1;
   });
-  await waitTicks(page, 30);
+  await page.waitForFunction((y0) => (window as any).__HYPERSPIRE__.player.y > y0 + 0.5, before.y, { timeout: 45_000 });
   await page.evaluate(() => {
     const b = (window as any).__fakePad.buttons[0];
     b.pressed = false;
     b.value = 0;
   });
-  after = await cam(page);
-  expect(after.y).toBeGreaterThan(before.y + 0.5);
 
   // 3) Touch: drag the floating stick on the left half, drag-look on the right half.
   await page.evaluate(() => ((window as any).__fakePadOn = false));
@@ -144,18 +142,44 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
   await page.keyboard.press('F3');
   await expect(page.locator('.perf-overlay')).not.toHaveClass(/visible/);
 
-  // A new seed rebuilds the scene and updates the share URL.
+  // R respawns at the map spawn.
   await page.keyboard.press('KeyR');
-  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.seed !== 'NEON-FERRY-ORBIT-77');
-  const newSeed = await page.evaluate(() => (window as any).__HYPERSPIRE__.seed as string);
-  expect(newSeed).toMatch(/^[A-Z]+-[A-Z]+-[A-Z]+-\d{1,2}$/);
-  expect(page.url()).toContain(`seed=${newSeed}`);
+  await waitTicks(page, 2);
+  after = await cam(page);
+  expect(Math.hypot(after.x - 0, after.z - 40)).toBeLessThan(0.5);
 
   expect(errors, errors.join('\n')).toEqual([]);
 });
 
+test('a replay recorded live in the browser reproduces the run exactly', async ({ page }) => {
+  await page.goto('./?quality=low');
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 10, null, { timeout: 30_000 });
+  await page.evaluate(() => (window as any).__HYPERSPIRE__.startRecording());
+  await page.keyboard.down('KeyW');
+  await waitTicks(page, 20);
+  await page.keyboard.press('Space');
+  await waitTicks(page, 10);
+  await page.keyboard.press('ShiftLeft'); // dodge
+  await waitTicks(page, 30);
+  await page.keyboard.up('KeyW');
+  await waitTicks(page, 40);
+  const recorded = await page.evaluate(() => {
+    const h = (window as any).__HYPERSPIRE__;
+    h.stopRecording();
+    const p = h.player;
+    return { x: p.x, y: p.y, z: p.z, frames: h.lastReplay.frames.length as number };
+  });
+  expect(recorded.frames).toBeGreaterThan(90);
+  await page.evaluate(() => (window as any).__HYPERSPIRE__.playReplay());
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.playbackEnd !== null, null, { timeout: 45_000 });
+  const replayed = await page.evaluate(() => (window as any).__HYPERSPIRE__.playbackEnd as Cam);
+  expect(replayed.x).toBeCloseTo(recorded.x, 9);
+  expect(replayed.y).toBeCloseTo(recorded.y, 9);
+  expect(replayed.z).toBeCloseTo(recorded.z, 9);
+});
+
 test('simulation keeps a 60 Hz tick rate at a 30 fps render cap', async ({ page }) => {
-  await page.goto('./?seed=NEON-FERRY-ORBIT-77&quality=low');
+  await page.goto('./?quality=low');
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 10);
   await page.waitForTimeout(1500);
   const fps = await page.evaluate(() => (window as any).__HYPERSPIRE__.stats.fps as number);
