@@ -95,6 +95,12 @@ export interface ZoneDef {
   /** Belt velocity (m/s, horizontal) while grounded in the zone. */
   conveyor?: [number, number];
   damagePerSecond?: number;
+  /** Candy Reactor: landing faster than 6 m/s rebounds at this share of the fall speed. */
+  bounce?: number;
+  /** Ground speed cap scale (Flooded Server Farm coolant: wading is slower). */
+  speedScale?: number;
+  /** Coolant: conducts Arc Lance damage to everyone standing in coolant nearby. */
+  coolant?: boolean;
 }
 
 export interface LevelDef {
@@ -109,6 +115,10 @@ export interface LevelDef {
   spawn: { pos: Vec3; yaw: number };
   /** Theme gameplay volumes (optional; the hand-built Movement Lab has none). */
   zones?: ZoneDef[];
+  /** Orbital Cathedral: floating prisms that split Prism Rail beams (centre points). */
+  prisms?: Vec3[];
+  /** Storm Spire: open-sky spots where lightning strikes (floor points). */
+  strikes?: Vec3[];
   /** Falling below this height respawns the player. */
   killY: number;
 }

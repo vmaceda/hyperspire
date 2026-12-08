@@ -210,6 +210,9 @@ export class PlayerController {
   private g = 20;
   private frictionScale = 1;
   private accelScale = 1;
+  private speedScale = 1;
+  /** Bounce share of the zone at the feet (0 = none), sampled each tick. */
+  private bounce = 0;
   private beltX = 0;
   private beltZ = 0;
 
@@ -406,7 +409,7 @@ export class PlayerController {
       s.vx -= this.beltX;
       s.vz -= this.beltZ;
       this.friction(s, dt);
-      const ws = (s.crouched ? t.crouchSpeed : t.runSpeed) * wishScale;
+      const ws = (s.crouched ? t.crouchSpeed : t.runSpeed) * wishScale * this.speedScale;
       this.accelerate(s, wx, wz, ws, t.groundAccel * this.accelScale, dt);
       s.vx += this.beltX;
       s.vz += this.beltZ;
@@ -711,6 +714,18 @@ export class PlayerController {
         s.events |= MoveEvent.Land;
         s.landSpeed = Math.max(0, -vyBefore);
         const fall = s.peakY - s.y;
+        if (this.bounce > 0 && s.landSpeed > 9 && !s.crouched) {
+          // Candy Reactor floor: a drop of 2 m or more (landing faster than 9 m/s; a plain
+          // jump lands at about 7) rebounds at `bounce` x the landing speed, with no fall
+          // damage and air moves refreshed like a pad. Crouch to land softly.
+          s.vy = s.landSpeed * this.bounce;
+          s.peakY = s.y;
+          s.doubleJumpUsed = false;
+          s.wallDodgeUsed = false;
+          s.airJumps = s.airJumpsMax;
+          s.events |= MoveEvent.Pad;
+          return;
+        }
         if (fall > t.fallDamageMinHeight) {
           let dmg = (fall - t.fallDamageMinHeight) * t.fallDamagePerMetre;
           if (s.health >= MAX_HEALTH) dmg = Math.min(dmg, s.health - 1); // never kills from full
@@ -756,6 +771,8 @@ export class PlayerController {
     this.g = t.gravity * this.gravityScale;
     this.frictionScale = 1;
     this.accelScale = 1;
+    this.speedScale = 1;
+    this.bounce = 0;
     this.beltX = 0;
     this.beltZ = 0;
     const zones = this.level.zones;
@@ -768,11 +785,13 @@ export class PlayerController {
       if (s.grounded) {
         if (z.frictionScale !== undefined) this.frictionScale = z.frictionScale;
         if (z.accelScale !== undefined) this.accelScale = z.accelScale;
+        if (z.speedScale !== undefined) this.speedScale = z.speedScale;
         if (z.conveyor) {
           this.beltX = z.conveyor[0];
           this.beltZ = z.conveyor[1];
         }
       }
+      if (z.bounce) this.bounce = z.bounce;
       if (z.damagePerSecond) this.damage(s, z.damagePerSecond * dt);
     }
   }

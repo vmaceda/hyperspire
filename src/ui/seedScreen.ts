@@ -7,7 +7,7 @@ import type { ModeId, ThemeId } from '../world/gen/types';
 
 const RECENT_KEY = 'hyperspire.recentSeeds';
 const MODES: ModeId[] = ['frenzy', 'duel', 'team', 'gauntlet'];
-const THEMES: (ThemeId | '')[] = ['', 'neon-foundry', 'orbital-cathedral', 'glacier-relay'];
+const THEMES: (ThemeId | '')[] = ['', 'neon-foundry', 'orbital-cathedral', 'glacier-relay', 'storm-spire', 'flooded-server-farm', 'candy-reactor'];
 
 export interface MapChoice {
   seed: string;

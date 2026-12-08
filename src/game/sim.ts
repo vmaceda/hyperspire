@@ -60,11 +60,13 @@ export interface MatchSetup extends CombatSetup {
   mutatorTunables?: MutatorTunables;
 }
 
-/** How many bots a match gets: explicit count, else Duel 1, else the map's players - 1. */
+/** How many bots a match gets: explicit count, else Duel 1, else the map's players - 1 (team: even sides). */
 export function botCount(setup: Pick<MatchSetup, 'bots' | 'mode' | 'players'>): number {
   if (setup.bots.count >= 0) return Math.min(11, setup.bots.count);
   if (setup.mode === 'duel') return 1;
-  return Math.max(1, Math.min(11, setup.players - 1));
+  // Team Frenzy rounds an odd blueprint up so the two teams are even (player + bots).
+  const players = setup.mode === 'team' ? Math.min(12, setup.players + (setup.players % 2)) : setup.players;
+  return Math.max(1, Math.min(11, players - 1));
 }
 
 /** The seeded roster: a shuffle of the eight personalities, then the three extras. */

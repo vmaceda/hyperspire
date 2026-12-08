@@ -129,6 +129,9 @@ export function attemptGenerate(seed: string, attempt: number, opts: GenOptions,
     spawn: { pos: [cx, 0, cz], yaw: 0 },
     killY,
     zones: b.zones,
+    // Only present on themes that use them, so older themes hash as before.
+    ...(b.prisms.length ? { prisms: b.prisms } : {}),
+    ...(b.strikes.length ? { strikes: b.strikes } : {}),
   });
   let level = toLevel();
   let world = new CollisionWorld(buildLevelGeometry(level));

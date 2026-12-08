@@ -28,6 +28,9 @@ const CASES: { seed: string; mode: ModeId; theme?: ThemeId }[] = [
   { seed: 'ORBIT-CANYON-WALRUS-7', mode: 'duel', theme: 'neon-foundry' },
   { seed: 'GLACIER-ECHO-BANJO-42', mode: 'team', theme: 'glacier-relay' },
   { seed: 'TITAN-MOSAIC-RAVEN-3', mode: 'gauntlet', theme: 'orbital-cathedral' },
+  { seed: 'THUNDER-COBALT-OTTER-9', mode: 'frenzy', theme: 'storm-spire' },
+  { seed: 'COOLANT-RIVET-HERON-5', mode: 'duel', theme: 'flooded-server-farm' },
+  { seed: 'SUGAR-PISTON-LYNX-21', mode: 'team', theme: 'candy-reactor' },
 ];
 
 const maps = new Map<string, GeneratedMap>();
@@ -53,7 +56,7 @@ describe('generator determinism', () => {
 
   it('golden hashes (a change here means saved seeds now build different maps)', () => {
     // Update deliberately, together with GENERATOR_VERSION, when the generator changes.
-    expect(mapFor(CASES[0]!).hash).toMatchInlineSnapshot(`"41a359fedf6e3654"`);
+    expect(mapFor(CASES[0]!).hash).toMatchInlineSnapshot(`"313f727696b43d6f"`);
   });
 });
 
@@ -115,6 +118,10 @@ describe.each(CASES)('invariants: $seed ($mode)', (c) => {
     if (t === 'glacier-relay') expect(z.some((q) => q.frictionScale !== undefined)).toBe(true);
     if (t === 'orbital-cathedral') expect(z.some((q) => q.gravityScale !== undefined)).toBe(true);
     if (t === 'neon-foundry') expect(z.some((q) => q.conveyor !== undefined || q.damagePerSecond !== undefined)).toBe(true);
+    if (t === 'storm-spire') expect(map().level.strikes?.length ?? 0).toBeGreaterThan(0);
+    if (t === 'flooded-server-farm') expect(z.some((q) => q.coolant && (q.speedScale ?? 1) < 1)).toBe(true);
+    if (t === 'candy-reactor') expect(z.some((q) => (q.bounce ?? 0) > 0)).toBe(true);
+    if (t !== 'storm-spire') expect(map().level.strikes).toBeUndefined();
   });
 
   it('pads and gaps re-simulate to their nav edges (spot check)', () => {

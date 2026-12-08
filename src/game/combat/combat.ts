@@ -82,6 +82,11 @@ export class CombatSystem {
   onFragHook: ((victim: Fighter, killer: Fighter | null) => void) | null = null;
   /** Gauntlet Run and other modes: extra hook after damage to non-contestant fighters. */
   onDamageHook: ((target: Fighter, attacker: number, dmg: number) => void) | null = null;
+  /** Storm Spire: seconds to the next strike, and the pending strike (-1 when none). */
+  private strikeT = 0;
+  private strikeAt = -1;
+  /** Coolant conduction guard (a shared shock must not conduct again). */
+  private conducting = false;
   /** Idle input for fighters steering a warhead (their body stands still). */
   private readonly still: InputFrame = { moveX: 0, moveY: 0, lookYaw: 0, lookPitch: 0, held: 0, pressed: 0, released: 0, dodgeX: 0, dodgeY: 0, weapon: 0, device: 'kbm' };
 
@@ -105,6 +110,8 @@ export class CombatSystem {
       st.hz = st.z;
       this.items.push(st);
     }
+    // The first Storm Spire strike comes a full interval in (warning included).
+    this.strikeT = t.themes.strikeEvery;
     controller.harpoonOnFire = false;
     controller.onDamage = (s, dmg) => {
       const f = this.stepping;
@@ -280,6 +287,7 @@ export class CombatSystem {
     this.stepAreas(dt);
     for (const f of this.fighters) if (f.echo.active) stepEcho(this, f, dt);
     if (this.dropT > 0) this.dropT = Math.max(0, this.dropT - dt);
+    if (this.level.strikes) this.stepLightning(dt);
     for (const it of this.items) {
       if (it.temp) {
         // Temporary drops expire after `life` seconds; respawning ones (crates) count back.
@@ -289,6 +297,53 @@ export class CombatSystem {
       }
       if (it.respawnT > 0) it.respawnT = Math.max(0, it.respawnT - dt);
     }
+  }
+
+  /**
+   * Storm Spire lightning. Every `strikeEvery` seconds a strike spot is drawn from the
+   * level's list with the combat RNG (so replays agree); a warning ring shows for
+   * `strikeWarn` seconds, then the bolt lands as an environmental splash.
+   */
+  private stepLightning(dt: number): void {
+    const th = this.t.themes;
+    const spots = this.level.strikes!;
+    if (!spots.length) return;
+    this.strikeT -= dt;
+    if (this.strikeAt < 0 && this.strikeT <= th.strikeWarn) {
+      this.strikeAt = this.rng.int(0, spots.length - 1);
+      const s = spots[this.strikeAt]!;
+      this.emit(E.Lightning, -1, -1, 0, 0, 0, s[0], s[1], s[2], th.strikeRadius);
+    }
+    if (this.strikeAt >= 0 && this.strikeT <= 0) {
+      const s = spots[this.strikeAt]!;
+      this.emit(E.Lightning, -1, -1, 0, 1, 0, s[0], s[1], s[2], th.strikeRadius);
+      for (const f of this.fighters) {
+        if (!f.alive) continue;
+        const dx = f.s.x - s[0];
+        const dy = f.s.y - s[1];
+        const dz = f.s.z - s[2];
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d >= th.strikeRadius) continue;
+        // Linear falloff to half damage at the edge.
+        this.envDamage(f, th.strikeDamage * (1 - 0.5 * (d / th.strikeRadius)));
+      }
+      this.strikeAt = -1;
+      this.strikeT = th.strikeEvery;
+    }
+  }
+
+  /** True when the fighter's feet are in a coolant zone (Flooded Server Farm). */
+  inCoolant(f: Fighter): boolean {
+    const zones = this.level.zones;
+    if (!zones) return false;
+    const x = f.s.x;
+    const y = f.s.y + 0.1;
+    const z = f.s.z;
+    for (let i = 0; i < zones.length; i++) {
+      const q = zones[i]!;
+      if (q.coolant && x >= q.min[0] && x <= q.max[0] && y >= q.min[1] && y <= q.max[1] && z >= q.min[2] && z <= q.max[2]) return true;
+    }
+    return false;
   }
 
   private timers(f: Fighter, dt: number): void {
@@ -414,7 +469,22 @@ export class CombatSystem {
     this.emit(E.Hit, attacker, target.id, weapon, dmg, flags, target.s.x, target.s.y + target.s.height * 0.6, target.s.z);
     this.onDamageHook?.(target, attacker, dmg);
     if (target.s.health <= 0) this.frag(target, attacker, weapon, flags);
+    // Coolant conducts Arc Lance shocks: everyone else wading within range takes a share.
+    if (weapon === WeaponId.ArcLance && !this.conducting && this.inCoolant(target)) this.conduct(target, attacker, dmg);
     return dmg;
+  }
+
+  private conduct(target: Fighter, attacker: number, dmg: number): void {
+    const th = this.t.themes;
+    this.conducting = true;
+    for (const o of this.fighters) {
+      if (o === target || !o.alive || o.id === attacker || !this.inCoolant(o)) continue;
+      const dx = o.s.x - target.s.x;
+      const dz = o.s.z - target.s.z;
+      if (dx * dx + dz * dz > th.conductRange * th.conductRange) continue;
+      this.damage(o, attacker, dmg * th.conductShare, WeaponId.ArcLance, 0);
+    }
+    this.conducting = false;
   }
 
   /** Environmental damage (falls, molten floors): credited to a recent attacker if any. */

@@ -33,6 +33,7 @@ import { Hud } from './ui/hud';
 import * as THREE from 'three';
 import { buildChunks, type MeshChunk } from './render/mapMesh';
 import { DebugOverlays, ItemsView } from './render/mapOverlays';
+import { ThemeView } from './render/themeView';
 import { generateInWorker } from './world/gen/client';
 import { genTunables } from './world/gen/config';
 import { LAB_PALETTE, THEMES, type ThemePalette } from './world/gen/themes';
@@ -71,6 +72,7 @@ const MOVEMENT_DEFAULTS = structuredClone(movementTunables);
 // Replaced on every map load (applyLevel); everything below reads the current ones.
 let sim!: GameSim;
 let levelView!: LevelView;
+let themeView: ThemeView | null = null;
 let items: ItemsView | null = null;
 let overlays: DebugOverlays | null = null;
 let currentMap: GeneratedMap | null = null;
@@ -306,6 +308,12 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
   viewModel.root.visible = !!sim.combat;
   debugActions.noclip = false;
   levelView = new LevelView(level, chunks, movementTunables.gravity, palette);
+  if (themeView) {
+    renderer.scene.remove(themeView.root);
+    themeView.dispose();
+  }
+  themeView = new ThemeView(level);
+  renderer.scene.add(themeView.root);
   renderer.scene.add(levelView.root);
   items = map ? new ItemsView(map, (slot) => WEAPON_INFO[slot === 1 ? WeaponId.Tally : slot]?.color ?? 0xffd23a) : null;
   overlays = map ? new DebugOverlays(map) : null;
@@ -364,6 +372,9 @@ function processEvents(): void {
       case E.Overload:
       case E.Split:
         addShake(nearMe(e, 14) ? 0.6 : 0);
+        break;
+      case E.Lightning:
+        if (e.value === 1) addShake(nearMe(e, 20) ? 0.9 : 0.15);
         break;
       case E.ShotgunJump:
       case E.FloorLaunch:
@@ -495,6 +506,9 @@ function eventAudio(e: CombatEvent, c: CombatSystem, me: number): void {
       break;
     case E.Split:
       audio.play('split', 1, 1, at);
+      break;
+    case E.Lightning:
+      audio.play(e.value === 1 ? 'thunder' : 'lock', e.value === 1 ? 1 : 0.6, e.value === 1 ? 1 : 0.7, at);
       break;
     case E.Overload:
       audio.play('overload', 1, 1, at);
@@ -783,6 +797,7 @@ const driver = new FrameDriver((frameDt, now) => {
   const anchor = sim.noclip ? -1 : sim.controller.harpoonTarget(p);
   levelView.update(p, eyePos, now / 1000, anchor);
   items?.update(now / 1000);
+  themeView?.update(now / 1000);
   const c = sim.combat;
   if (c && items) {
     for (let i = 0; i < c.items.length; i++) {

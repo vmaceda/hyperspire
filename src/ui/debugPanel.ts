@@ -101,7 +101,9 @@ export class DebugPanel {
       const w13 = wf.addFolder('Last Light and Overclock');
       num(w13, R(c.lastLight), [['speed', 5, 60, 1], ['life', 2, 15, 0.5], ['radius', 5, 40, 1], ['damage', 50, 500, 10], ['timer', 30, 600, 10]]);
       num(w13, R(c.overclock), [['time', 5, 120, 5], ['vampiric', 0, 1, 0.05], ['freezeTime', 0, 5, 0.1], ['giantScale', 1, 4, 0.1], ['rubberBounces', 0, 8, 1], ['respawn', 5, 120, 5]]);
-      for (const f of [w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13]) f.close();
+      const w14 = wf.addFolder('Theme hazards');
+      num(w14, R(c.themes), [['prismRadius', 0.3, 2, 0.1], ['strikeEvery', 3, 30, 1], ['strikeWarn', 0.4, 3, 0.1], ['strikeDamage', 0, 120, 5], ['strikeRadius', 1, 8, 0.5], ['conductShare', 0, 1, 0.05], ['conductRange', 2, 30, 1]]);
+      for (const f of [w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14]) f.close();
       wf.close();
       const df = g.addFolder('Bots');
       df.add(cp.bots, 'count', -1, 11, 1).name('Count (-1 = map; restarts)').onFinishChange(cp.restart);

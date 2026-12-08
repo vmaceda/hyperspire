@@ -298,6 +298,20 @@ export interface CombatTunables {
   };
   /** Beats per minute of the sim's beat clock (the music follows it). */
   bpm: number;
+  /** Phase 5 theme hazards (Orbital Cathedral prisms, Storm Spire, Flooded Server Farm). */
+  themes: {
+    /** Radius of a floating rail prism (a beam within it splits; the prism stays). */
+    prismRadius: number;
+    /** Seconds between lightning strikes on a Storm Spire map (one spot per strike). */
+    strikeEvery: number;
+    /** Warning ring time before the bolt lands. */
+    strikeWarn: number;
+    strikeDamage: number;
+    strikeRadius: number;
+    /** Arc Lance damage to someone in coolant is shared at this fraction with others in it. */
+    conductShare: number;
+    conductRange: number;
+  };
   rail: {
     minDamage: number;
     maxDamage: number;
@@ -514,6 +528,7 @@ export const combatTunables: CombatTunables = {
     respawn: 30,
   },
   bpm: 150,
+  themes: { prismRadius: 0.8, strikeEvery: 9, strikeWarn: 1.2, strikeDamage: 50, strikeRadius: 4, conductShare: 0.5, conductRange: 14 },
   rail: {
     minDamage: 45,
     maxDamage: 100,

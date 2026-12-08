@@ -4,6 +4,12 @@
  *   Neon Foundry       conveyor corridors and ring belts; molten pools in hub pits
  *   Orbital Cathedral  low-gravity naves (atriums 0.45x, open spaces 0.6x)
  *   Glacier Relay      ice floors in open spaces and on bridges that reward slides
+ *   Storm Spire        lightning strikes open-sky floors (a 1.2 s warning ring first)
+ *   Flooded Server Farm coolant pools in open spaces: wading is slower, and coolant
+ *                      conducts Arc Lance damage to everyone else standing in it
+ *   Candy Reactor      bouncy floors in hubs, plazas and atriums: drops of 2 m or more
+ *                      rebound (crouch to land softly)
+ * Orbital Cathedral atriums also float rail prisms: a Prism Rail beam through one splits.
  */
 import type { ThemeId } from './types';
 
@@ -47,6 +53,33 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     sky: 0x050a10,
     crown: 0xbff4ff,
     gameplay: 'Ice floors: low friction, slide to keep your speed.',
+  },
+  'storm-spire': {
+    name: 'STORM SPIRE',
+    kinds: [0x1e2430, 0x283040, 0x2e3648, 0x2a3446, 0x323a50, 0x2c3444, 0xffe25a, 0xff4a4a, 0x9fe8ff, 0x3a3a4a, 0xbfd4ff],
+    line: 0xffe25a,
+    fog: 0x0c1018,
+    sky: 0x06080e,
+    crown: 0xfff2a0,
+    gameplay: 'Lightning strikes open floors: watch for the warning ring.',
+  },
+  'flooded-server-farm': {
+    name: 'FLOODED SERVER FARM',
+    kinds: [0x16262a, 0x1e3236, 0x223a3e, 0x1c3438, 0x24403e, 0x1e3836, 0x3aff8a, 0xff4a4a, 0x8fd8ff, 0x2a3a3a, 0x3affd0],
+    line: 0x3aff8a,
+    fog: 0x061210,
+    sky: 0x030806,
+    crown: 0x8affc0,
+    gameplay: 'Coolant pools slow you and conduct Arc Lance shocks.',
+  },
+  'candy-reactor': {
+    name: 'CANDY REACTOR',
+    kinds: [0x34203a, 0x442a4a, 0x4c2e52, 0x3e2a50, 0x52305a, 0x4a2e48, 0xff7ad8, 0xff4a4a, 0x9fe8ff, 0x5a3a4a, 0xfff07a],
+    line: 0xff7ad8,
+    fog: 0x180a18,
+    sky: 0x0e050e,
+    crown: 0xffb0ea,
+    gameplay: 'Bouncy floors: big drops rebound you; crouch to land softly.',
   },
 };
 

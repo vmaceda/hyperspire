@@ -195,6 +195,7 @@ export const PRESETS: Record<string, Preset> = {
   superLaunch: { voices: [{ wave: 'noise', freq: 2000, sustain: 0.5, decay: 0.6, lowpass: 1800, volume: 1 }, { wave: 'saw', freq: 80, freqEnd: 160, sustain: 0.4, decay: 0.4, lowpass: 900, volume: 0.8 }] },
   superBoom: { voices: [{ wave: 'noise', freq: 6000, sustain: 0.4, decay: 1.8, lowpass: 5000, lowpassEnd: 120, volume: 1.6 }, { wave: 'sine', freq: 50, freqEnd: 22, sustain: 0.3, decay: 1.6, volume: 1.8 }] },
   crate: { voices: [392, 523, 659, 784, 1047].map((f, i) => ({ wave: 'square' as const, freq: f, decay: 0.15, delay: i * 0.035, duty: 0.3, volume: 0.35 })) },
+  thunder: { voices: [{ wave: 'noise', freq: 8000, decay: 0.08, highpass: 3000, volume: 1.2 }, { wave: 'noise', freq: 3000, sustain: 0.2, decay: 1.4, lowpass: 2500, lowpassEnd: 150, volume: 1.4 }, { wave: 'sine', freq: 60, freqEnd: 30, decay: 1.2, volume: 1.2 }] },
   shard: { voices: [{ wave: 'triangle', freq: 1800, freqEnd: 2600, decay: 0.12, volume: 0.5 }] },
   split: { voices: [0, 1, 2, 3, 4].map((i) => ({ wave: 'triangle' as const, freq: 1320 * Math.pow(1.26, i), decay: 0.5, delay: i * 0.025, volume: 0.35 })) },
   parry: { voices: [{ wave: 'square', freq: 700, freqEnd: 1600, decay: 0.12, duty: 0.25, volume: 0.6 }, { wave: 'noise', freq: 5000, decay: 0.08, highpass: 2000, volume: 0.4 }] },

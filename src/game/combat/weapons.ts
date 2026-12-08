@@ -598,7 +598,20 @@ function rail(sys: CombatSystem, f: Fighter, ox: number, oy: number, oz: number,
     const nz = sys.hit.nz;
     let end = Math.min(w, range);
     let shard = -1;
+    let prism = -1;
     if (split) {
+      // Theme prisms split a beam like a shard but are never used up.
+      const prisms = sys.level.prisms;
+      if (prisms) {
+        for (let i = 0; i < prisms.length; i++) {
+          const q = prisms[i]!;
+          const tt = raySphere(ox, oy, oz, dx, dy, dz, q[0], q[1], q[2], sys.t.themes.prismRadius);
+          if (tt >= 0 && tt < end) {
+            end = tt;
+            prism = i;
+          }
+        }
+      }
       for (let i = 0; i < sys.projectiles.length; i++) {
         const p = sys.projectiles[i]!;
         if (!p.active || p.kind !== ProjKind.Shard) continue;
@@ -606,6 +619,7 @@ function rail(sys: CombatSystem, f: Fighter, ox: number, oy: number, oz: number,
         if (tt >= 0 && tt < end) {
           end = tt;
           shard = i;
+          prism = -1;
         }
       }
     }
@@ -620,9 +634,12 @@ function rail(sys: CombatSystem, f: Fighter, ox: number, oy: number, oz: number,
       sys.damage(o, f.id, damage, W, head ? EventFlag.Head : 0, dx * 3, 1.5, dz * 3);
     }
     sys.emit(E.Tracer, f.id, -1, W, split ? 0 : 1, 0, ox, oy, oz, ox + dx * end, oy + dy * end, oz + dz * end);
-    if (shard >= 0) {
-      const p = sys.projectiles[shard]!;
-      p.active = false;
+    if (shard >= 0 || prism >= 0) {
+      // Split point: the shard (used up) or a theme prism (kept).
+      const sp = shard >= 0 ? sys.projectiles[shard]! : null;
+      const q = prism >= 0 ? sys.level.prisms![prism]! : null;
+      if (sp) sp.active = false;
+      const p = sp ?? { x: q![0], y: q![1], z: q![2] };
       sys.emit(E.Split, f.id, -1, W, r.splitBeams, 0, p.x, p.y, p.z);
       const spread = (r.splitSpreadDeg * Math.PI) / 180;
       const base = { x: dx, y: dy, z: dz };

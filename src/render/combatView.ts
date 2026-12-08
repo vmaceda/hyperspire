@@ -340,6 +340,15 @@ export class CombatView {
       case E.Lock:
         this.ring(e.x, e.y, e.z, 0, 1, 0, 0.9, 0xff8a3a, 0.25);
         break;
+      case E.Lightning:
+        // 0: warning ring at the strike radius; 1: the bolt from the sky and a blast.
+        if (e.value === 0) this.ring(e.x, e.y + 0.1, e.z, 0, 1, 0, e.x2, 0xffe25a, this.sys.t.themes.strikeWarn);
+        else {
+          this.tracer(e.x, e.y + 60, e.z, e.x, e.y, e.z, 0xfff6c0, 0.35, 0.25);
+          this.burst(e.x, e.y + 0.3, e.z, 0xffe25a, 40, 10);
+          this.flash(e.x, e.y + 1, e.z, 0xfff2a0, 5);
+        }
+        break;
       case E.Echo:
         this.burst(e.x, e.y + 1, e.z, 0x6ad0ff, 16, 3);
         break;

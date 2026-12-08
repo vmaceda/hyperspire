@@ -323,6 +323,8 @@ export const CombatEventType = {
   Mutator: 31,
   /** Gauntlet Run flow: value = GauntletEvent code. */
   Gauntlet: 32,
+  /** Storm Spire lightning: value 0 warning ring (x,y,z, radius in x2), 1 bolt lands. */
+  Lightning: 33,
 } as const;
 export type CombatEventType = (typeof CombatEventType)[keyof typeof CombatEventType];
 

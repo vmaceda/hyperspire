@@ -5,7 +5,7 @@
 import type { ModeId, SizeClass, ThemeId } from './types';
 
 /** Bump whenever generator output for a given seed changes. */
-export const GENERATOR_VERSION = 2;
+export const GENERATOR_VERSION = 3;
 
 export interface ModeRules {
   size: SizeClass;
@@ -43,7 +43,7 @@ export const genTunables: GenTunables = {
     team: { size: 'large', players: [4, 12], rooms: [8, 9], spawns: 16, weapons: 8, powerups: 3, health: 10, armor: 4, ammo: 9 },
     gauntlet: { size: 'linear', players: [1, 1], rooms: [8, 10], spawns: 1, weapons: 6, powerups: 2, health: 10, armor: 3, ammo: 8 },
   },
-  themes: ['neon-foundry', 'orbital-cathedral', 'glacier-relay'],
+  themes: ['neon-foundry', 'orbital-cathedral', 'glacier-relay', 'storm-spire', 'flooded-server-farm', 'candy-reactor'],
   maxAttempts: 24,
   spaceMargin: 2,
   forceIterations: 160,

@@ -15,7 +15,7 @@ export const SLAB = 0.5;
 
 export type ModeId = 'duel' | 'frenzy' | 'team' | 'gauntlet';
 export type SizeClass = 'small' | 'medium' | 'large' | 'linear';
-export type ThemeId = 'neon-foundry' | 'orbital-cathedral' | 'glacier-relay';
+export type ThemeId = 'neon-foundry' | 'orbital-cathedral' | 'glacier-relay' | 'storm-spire' | 'flooded-server-farm' | 'candy-reactor';
 
 export const SpaceType = {
   Hub: 'hub',

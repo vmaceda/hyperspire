@@ -101,6 +101,26 @@ function iceZone(ctx: BuildCtx, x0: number, z0: number, x1: number, z1: number, 
   ctx.b.zones.push({ min: [x0, y - 0.3, z0], max: [x1, y + 0.7, z1], frictionScale: 0.12, accelScale: 0.3 });
 }
 
+/**
+ * Phase 5 theme features on an open floor (no RNG, so older themes are unchanged):
+ *   Flooded Server Farm  a coolant pool over the middle 60% of the floor (0.3 m deep)
+ *   Candy Reactor        the whole floor bounces (the zone reaches 1.5 m up so a falling
+ *                        body is inside it on the landing tick)
+ *   Storm Spire          the floor centre is a lightning spot (open-sky spaces only)
+ */
+function themeFloor(ctx: BuildCtx, x0: number, z0: number, x1: number, z1: number, y: number, openSky: boolean): void {
+  const b = ctx.b;
+  if (ctx.theme === 'flooded-server-farm') {
+    const ix = (x1 - x0) * 0.2;
+    const iz = (z1 - z0) * 0.2;
+    b.zones.push({ min: [x0 + ix, y - 0.3, z0 + iz], max: [x1 - ix, y + 0.9, z1 - iz], coolant: true, speedScale: 0.7, accelScale: 0.7 });
+  } else if (ctx.theme === 'candy-reactor') {
+    b.zones.push({ min: [x0, y - 0.3, z0], max: [x1, y + 1.5, z1], bounce: 0.85 });
+  } else if (ctx.theme === 'storm-spire' && openSky) {
+    b.strikes.push([(x0 + x1) / 2, y, (z0 + z1) / 2]);
+  }
+}
+
 // =======================================================================================
 // Tower: solid core with an exterior spiral walkway, ledges, anchors and a roof pad.
 
@@ -244,6 +264,7 @@ function buildHub(ctx: BuildCtx, n: SpaceNode): void {
   b.region(X0, Z0, X1, Z1, y, n.id, 'floor');
   if (theme === 'glacier-relay') iceZone(ctx, X0, Z0, X1, Z1, y);
   if (theme === 'orbital-cathedral') b.zones.push({ min: [X0, y - STOREY - 1, Z0], max: [X1, top + 30, Z1], gravityScale: 0.6 });
+  themeFloor(ctx, X0, Z0, X1, Z1, y, true);
 
   // Central tower.
   if (n.features.tower) {
@@ -320,6 +341,7 @@ function buildTowerPlaza(ctx: BuildCtx, n: SpaceNode): void {
   roomRailings(ctx, n, y, n.level);
   if (ctx.theme === 'glacier-relay') iceZone(ctx, X0, Z0, X1, Z1, y);
   if (ctx.theme === 'orbital-cathedral') b.zones.push({ min: [X0, y - 1, Z0], max: [X1, y + n.storeys * STOREY + 30, Z1], gravityScale: 0.6 });
+  themeFloor(ctx, X0, Z0, X1, Z1, y, true);
   const doorSides = new Set(doorsOf(ctx, n).map((d) => d.side));
   const padSide = ([0, 1, 2, 3] as Side[]).find((s) => !doorSides.has(s)) ?? 0;
   buildTower(ctx, (X0 + X1) / 2, (Z0 + Z1) / 2, y, n.storeys, n.id, padSide);
@@ -522,8 +544,16 @@ function buildAtrium(ctx: BuildCtx, n: SpaceNode): void {
       b.box(r.x0, y, r.z0, r.x1, top, r.z1, K.Block);
     }
   }
-  if (ctx.theme === 'orbital-cathedral') b.zones.push({ min: [X0, y - 0.5, Z0], max: [X1, top, Z1], gravityScale: 0.45 });
+  if (ctx.theme === 'orbital-cathedral') {
+    b.zones.push({ min: [X0, y - 0.5, Z0], max: [X1, top, Z1], gravityScale: 0.45 });
+    // Two rail prisms float in the nave at a third and two thirds of its length, 5 m up.
+    const along = X1 - X0 >= Z1 - Z0;
+    for (const k of [1 / 3, 2 / 3]) {
+      b.prisms.push(along ? [X0 + (X1 - X0) * k, y + 5, (Z0 + Z1) / 2] : [(X0 + X1) / 2, y + 5, Z0 + (Z1 - Z0) * k]);
+    }
+  }
   if (ctx.theme === 'glacier-relay') iceZone(ctx, X0, Z0, X1, Z1, y);
+  themeFloor(ctx, X0, Z0, X1, Z1, y, false);
 }
 
 function buildShaft(ctx: BuildCtx, n: SpaceNode): void {

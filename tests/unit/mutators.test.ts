@@ -83,7 +83,7 @@ describe('mutators', () => {
     expect(c.items.filter((it) => !it.temp && (it.code === ItemCode.Weapon || it.code === ItemCode.Ammo) && it.respawnT === 0)).toHaveLength(0);
     let railKills = 0;
     let railHits = 0;
-    run(s, 40, (x) => {
+    run(s, 90, (x) => {
       const cc = x.combat!;
       for (let k = 0; k < cc.eventCount; k++) {
         const e = cc.events[k]!;

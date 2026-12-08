@@ -39,6 +39,9 @@ export class MapBuilder {
   readonly teleporters: TeleporterDef[] = [];
   readonly signs: SignDef[] = [];
   readonly zones: ZoneDef[] = [];
+  /** Orbital Cathedral rail prisms and Storm Spire lightning spots (Phase 5 themes). */
+  readonly prisms: Vec3[] = [];
+  readonly strikes: Vec3[] = [];
   readonly regions: WalkRegion[] = [];
   /** Sniper-perch windows: sightlines starting inside these boxes are allowed lanes. */
   readonly lanes: { min: Vec3; max: Vec3 }[] = [];
