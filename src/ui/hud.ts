@@ -40,7 +40,7 @@ export class Hud {
     const root = document.createElement('div');
     root.className = 'hud';
     root.innerHTML = `
-      <div class="hud-brand">HYPERSPIRE <span>Phase 4 bots and matches</span></div>
+      <div class="hud-brand">HYPERSPIRE <span>Phase 5 arsenal, remix and gauntlet</span></div>
       <div class="hud-seed"></div>
       <div class="hud-crosshair"></div>
       <div class="hud-hints"></div>
@@ -128,7 +128,7 @@ export class Hud {
     if (this.combat) {
       rows.push(
         ['Fire / alt fire', `${glyphFor(Action.Fire, device, b)} / ${glyphFor(Action.AltFire, device, b)}`],
-        ['Weapons', device === 'kbm' ? '1-6 or wheel' : device === 'gamepad' ? 'RB next · Y last' : 'WPN or tap a slot'],
+        ['Weapons', device === 'kbm' ? '1-9, 0, -, = or wheel' : device === 'gamepad' ? 'RB next · Y last' : 'WPN or tap a slot'],
         ['Quick punch', glyphFor(Action.Melee, device, b)],
         ['Blink Disc', glyphFor(Action.Blink, device, b)],
         ['Scores', glyphFor(Action.Scores, device, b)],

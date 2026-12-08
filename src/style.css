@@ -231,6 +231,26 @@ html, body {
 .ch-reticle[data-style='arc']::after { width: 2px; height: 28px; left: -1px; top: -14px; background: linear-gradient(180deg, #7a8cff 30%, transparent 30% 70%, #7a8cff 70%); box-shadow: none; }
 .ch-reticle[data-style='rail']::before { width: 2px; height: 2px; left: -1px; top: -1px; background: #fff; }
 .ch-reticle[data-style='rail']::after { width: 30px; height: 30px; left: -16px; top: -16px; border: 1px solid #ff4ad8; transform: rotate(45deg); box-shadow: 0 0 8px #ff4ad8; }
+.ch-reticle[data-style='knot']::before { width: 20px; height: 20px; left: -11px; top: -11px; border: 2px solid #a06bff; border-radius: 50%; border-top-color: transparent; border-bottom-color: transparent; }
+.ch-reticle[data-style='knot']::after { width: 4px; height: 4px; left: -2px; top: 8px; background: #a06bff; }
+.ch-reticle[data-style='swarm']::before { width: 34px; height: 34px; left: -18px; top: -18px; border: 1px dashed #ff8a3a; border-radius: 6px; box-shadow: none; }
+.ch-reticle[data-style='swarm']::after { width: 4px; height: 4px; left: -2px; top: -2px; background: #ff8a3a; }
+.ch-reticle[data-style='mortar']::before { width: 18px; height: 18px; left: -10px; top: -10px; border: 2px solid #3affb0; border-radius: 50%; }
+.ch-reticle[data-style='mortar']::after { width: 2px; height: 14px; left: -1px; top: 10px; background: linear-gradient(180deg, #3affb0 25%, transparent 25% 50%, #3affb0 50% 75%, transparent 75%); box-shadow: none; }
+.ch-reticle[data-style='hook']::before { width: 16px; height: 10px; left: -9px; top: -2px; border: 2px solid #9aa8c8; border-top: none; border-radius: 0 0 9px 9px; }
+.ch-reticle[data-style='hook']::after { width: 3px; height: 3px; left: -1.5px; top: -6px; background: #fff; }
+.ch-reticle[data-style='smg']::before { width: 12px; height: 12px; left: -7px; top: -7px; border: 1px solid #6ad0ff; transform: rotate(45deg); }
+.ch-reticle[data-style='smg']::after { width: 2px; height: 2px; left: -1px; top: -1px; background: #fff; }
+.ch-reticle[data-style='beat']::before { width: 30px; height: 30px; left: -16px; top: -16px; border: 2px solid #ff3a6a; border-radius: 50%; }
+.ch-reticle[data-style='beat']::after { width: 4px; height: 4px; left: -2px; top: -2px; background: #fff; }
+.ch-reticle[data-style='super']::before { width: 40px; height: 40px; left: -21px; top: -21px; border: 1px solid #fff; border-radius: 50%; box-shadow: 0 0 10px #fff; }
+.ch-reticle[data-style='super']::after { width: 6px; height: 6px; left: -3px; top: -3px; background: #fff; }
+.ch-beat { position: absolute; width: 30px; height: 30px; left: -15px; top: -15px; border-radius: 50%; border: 2px solid #ffd23a; opacity: 0; transform: scale(1.6); }
+.ch-beat.on { opacity: 1; transform: scale(1); transition: transform .06s; }
+.ch-locks { position: absolute; left: -30px; top: 22px; width: 60px; text-align: center; color: #ff8a3a; font-size: 10px; letter-spacing: 2px; text-shadow: 0 0 4px #000; }
+.ch-mod { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); color: #3affb0; font-size: 12px; letter-spacing: 3px; text-shadow: 0 0 8px #3affb0; white-space: nowrap; }
+.ch-white { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.ch-slots div.super { --c: #ffffff; }
 .ch-charge { position: absolute; width: 40px; height: 40px; left: -20px; top: -20px; border-radius: 50%; opacity: 0;
   background: conic-gradient(#fff var(--p, 0deg), transparent 0); -webkit-mask: radial-gradient(circle, transparent 16px, #000 17px); mask: radial-gradient(circle, transparent 16px, #000 17px); }
 .ch-charge.on { opacity: .9; }

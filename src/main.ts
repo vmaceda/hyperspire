@@ -321,9 +321,8 @@ function processEvents(): void {
       case E.Shot:
         if (e.a === me) {
           combatStats.shots++;
-          const kickBy: Record<number, number> = { 1: 0.5, 2: 0.2, 3: 0.75, 4: 0.3, 5: 0.15, 6: 0.9 };
-          viewModel.kick(kickBy[e.weapon] ?? 0.2);
-          if (e.weapon === WeaponId.Doorbreaker || e.weapon === WeaponId.PrismRail) addShake(0.35);
+          viewModel.kick(KICK[e.weapon] ?? 0.2);
+          if (e.weapon === WeaponId.Doorbreaker || e.weapon === WeaponId.PrismRail || e.weapon === WeaponId.DropCannon) addShake(0.35);
         }
         break;
       case E.Hit:
@@ -337,6 +336,13 @@ function processEvents(): void {
           if (e.flags & EventFlag.Power) hitstopT = 0.03;
         }
         if (e.b === me) combatStats.deaths++;
+        break;
+      case E.Super:
+        if (e.value === 4) {
+          const d = Math.hypot(e.x - eyePos.x, e.y - eyePos.y, e.z - eyePos.z);
+          whiteT = Math.max(whiteT, Math.max(0, 1 - d / (c.t.lastLight.radius * 4)));
+          addShake(nearMe(e, c.t.lastLight.radius * 2) ? 1 : 0.3);
+        }
         break;
       case E.Overload:
       case E.Split:
@@ -355,6 +361,26 @@ function processEvents(): void {
     }
   }
 }
+
+/** View-model recoil by weapon id. */
+const KICK: Record<number, number> = {
+  [WeaponId.Gauntlet]: 0.5,
+  [WeaponId.Tally]: 0.2,
+  [WeaponId.Doorbreaker]: 0.75,
+  [WeaponId.Buzzhound]: 0.3,
+  [WeaponId.ArcLance]: 0.15,
+  [WeaponId.GravityKnot]: 0.45,
+  [WeaponId.SwarmHive]: 0.25,
+  [WeaponId.ChronoMortar]: 0.55,
+  [WeaponId.PrismRail]: 0.9,
+  [WeaponId.MagnetHarpoon]: 0.3,
+  [WeaponId.EchoRepeater]: 0.12,
+  [WeaponId.DropCannon]: 0.8,
+  [WeaponId.LastLight]: 1,
+};
+
+let whiteT = 0;
+const c0 = (): CombatSystem | null => sim.combat ?? null;
 
 function addShake(a: number): void {
   shake = Math.min(1, shake + a);
@@ -381,6 +407,13 @@ function eventAudio(e: CombatEvent, c: CombatSystem, me: number): void {
         : w === WeaponId.Doorbreaker ? (e.value ? 'slug' : 'shotgun')
         : w === WeaponId.Buzzhound ? 'saw'
         : w === WeaponId.ArcLance ? (e.value ? 'arcOrb' : '')
+        : w === WeaponId.GravityKnot ? 'knot'
+        : w === WeaponId.SwarmHive ? 'rocket'
+        : w === WeaponId.ChronoMortar ? 'mortar'
+        : w === WeaponId.MagnetHarpoon ? 'hook'
+        : w === WeaponId.EchoRepeater ? 'echo'
+        : w === WeaponId.DropCannon ? (e.flags ? 'dropOnBeat' : 'drop')
+        : w === WeaponId.LastLight ? ''
         : e.value === -1 ? 'shard' : 'rail';
       if (name) audio.play(name, own ? 0.7 : 1, 1, pos);
       break;
@@ -388,6 +421,29 @@ function eventAudio(e: CombatEvent, c: CombatSystem, me: number): void {
     case E.Impact:
       if (e.weapon === WeaponId.ArcLance && e.value === 2) audio.play('arcBoom', 1, 1, at);
       else audio.play('impact', 0.4, 0.8 + (e.weapon % 3) * 0.15, at);
+      break;
+    case E.Knot:
+      audio.play(e.value === 1 ? 'knotOpen' : 'knotBurst', 1, 1, at);
+      if (e.value !== 1 && nearMe(e, 12)) addShake(0.5);
+      break;
+    case E.Lock:
+      if (own) audio.play('lock', 0.6, 1 + e.value * 0.08);
+      break;
+    case E.Dome:
+      audio.play(e.value ? 'haste' : 'dome', 1, 1, at);
+      break;
+    case E.Hook:
+      if (e.value === 1) audio.play('yank', 0.9, 1, pos);
+      break;
+    case E.Echo:
+      if (e.value === 1) audio.play('echoCast', 0.8, 1, pos);
+      break;
+    case E.Super:
+      if (e.value === 2) audio.play('superLaunch', 1, 1, pos);
+      else if (e.value === 4) audio.play('superBoom', 1.2, 1, at);
+      break;
+    case E.Mod:
+      if (own) audio.play('crate', 0.8);
       break;
     case E.Bounce:
       audio.play('sawBounce', 0.6, 1 + e.value * 0.06, at);
@@ -671,6 +727,22 @@ const driver = new FrameDriver((frameDt, now) => {
     pose.y += Math.min(2.5, meF.deadT * 2);
     pose.pitch = Math.max(-0.9, pose.pitch - Math.min(0.5, meF.deadT * 0.4));
   }
+  // Last Light: fly the camera on the warhead (heading from its velocity).
+  if (meF && meF.warhead >= 0 && c0()) {
+    const w = c0()!.projectiles[meF.warhead];
+    if (w?.active) {
+      pose.x = lerp(w.px, w.x, a);
+      pose.y = lerp(w.py, w.y, a);
+      pose.z = lerp(w.pz, w.z, a);
+      const sp = Math.hypot(w.vx, w.vy, w.vz) || 1;
+      pose.yaw = Math.atan2(-w.vx, -w.vz);
+      pose.pitch = Math.asin(Math.max(-1, Math.min(1, w.vy / sp)));
+    }
+  }
+  // White-out after a Last Light blast: full white inside the radius, fading with distance
+  // and over ~1.2 s (softened in Reduced Motion).
+  whiteT = Math.max(0, whiteT - frameDt / 1.2);
+  combatHud.whiteOut(whiteT * whiteT * (motion ? 1 : 0.4));
   // Screen shake: decays fast; scaled by the comfort slider, off in Reduced Motion.
   shake *= Math.exp(-9 * frameDt);
   const shakeAmt = motion ? shake * rc.screenShake : 0;

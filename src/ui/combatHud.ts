@@ -10,8 +10,9 @@
  * DOM writes happen only when a value changes.
  */
 import type { CombatSystem } from '../game/combat/combat';
-import { POWERUP_NAMES, WEAPON_IDS, WEAPON_INFO, WeaponId } from '../game/combat/config';
-import { CombatEventType as E, EventFlag, type CombatEvent, type Fighter } from '../game/combat/types';
+import { OVERCLOCK_NAMES, POWERUP_NAMES, WEAPON_IDS, WEAPON_INFO, WeaponId } from '../game/combat/config';
+import { inDome, onBeat } from '../game/combat/weapons2';
+import { AreaKind, CombatEventType as E, EventFlag, type CombatEvent, type Fighter } from '../game/combat/types';
 import type { Callout } from '../audio/announcer';
 import { fighterColor } from '../render/combatView';
 import { MatchPhase, SPECTACLE_NAMES, type Match } from '../game/match';
@@ -29,6 +30,8 @@ const clock = (s: number): string => {
   const t = Math.max(0, Math.ceil(s));
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 };
+
+const SLOT_KEYS = ['0', '−', '='];
 
 const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 const ordinal = (n: number): string => {
@@ -61,7 +64,7 @@ export class CombatHud {
     const root = document.createElement('div');
     root.className = 'chud';
     root.innerHTML = `
-      <div class="ch-cross"><div class="ch-reticle"></div><div class="ch-charge"></div><div class="ch-hit"><i></i><i></i><i></i><i></i></div></div>
+      <div class="ch-cross"><div class="ch-reticle"></div><div class="ch-charge"></div><div class="ch-beat"></div><div class="ch-locks"></div><div class="ch-hit"><i></i><i></i><i></i><i></i></div></div>
       <div class="ch-hurt"></div>
       <div class="ch-vitals">
         <div class="ch-hp"><b></b><div class="bar"><div></div></div></div>
@@ -78,10 +81,12 @@ export class CombatHud {
       <div class="ch-board"></div>
       <div class="ch-match"><div class="ch-clock"></div><div class="ch-teams"></div><div class="ch-hype"><div class="bar"><div></div></div><span></span></div></div>
       <div class="ch-count"></div>
-      <div class="ch-results"></div>`;
+      <div class="ch-results"></div>
+      <div class="ch-mod"></div>
+      <div class="ch-white"></div>`;
     parent.appendChild(root);
     this.root = root;
-    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board', 'match', 'clock', 'teams', 'hype', 'count', 'results']) {
+    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board', 'match', 'clock', 'teams', 'hype', 'count', 'results', 'beat', 'locks', 'mod', 'white']) {
       this.el[k] = root.querySelector(`.ch-${k}`) as HTMLElement;
     }
     this.el.slots!.addEventListener('pointerdown', (e) => {
@@ -91,6 +96,12 @@ export class CombatHud {
       e.stopPropagation();
       this.onSlot(Number(t.dataset.slot));
     });
+  }
+
+  /** Last Light white-out: opacity 0..1 (driven by main from the blast distance). */
+  whiteOut(k: number): void {
+    const v = k.toFixed(2);
+    this.set('white', v, () => (this.el.white!.style.opacity = v));
   }
 
   setVisible(on: boolean): void {
@@ -182,18 +193,21 @@ export class CombatHud {
       this.el.wname!.textContent = wname;
       this.el.wname!.style.color = info ? hex(info.color) : '';
     });
-    const slots = WEAPON_IDS.map((id) => {
+    // Keys 1-9, 0, -, = select slots 1-12; the Last Light slot appears only while held.
+    const ids = me.owned & (1 << WeaponId.LastLight) ? [...WEAPON_IDS, WeaponId.LastLight] : WEAPON_IDS;
+    const slots = ids.map((id) => {
       const own = (me.owned & (1 << id)) !== 0;
       const wi = WEAPON_INFO[id]!;
-      const a = wi.maxAmmo ? Math.floor(me.ammo[id]!) : '';
-      return `<div data-slot="${id}" class="${own ? 'own' : ''} ${id === w ? 'cur' : ''}" style="--c:${hex(wi.color)}"><b>${id}</b><small>${own ? a : ''}</small></div>`;
+      const a = wi.maxAmmo && id !== WeaponId.LastLight ? Math.floor(me.ammo[id]!) : '';
+      const key = id <= 9 ? String(id) : (SLOT_KEYS[id - 10] ?? '★');
+      return `<div data-slot="${id}" class="${own ? 'own' : ''} ${id === w ? 'cur' : ''}" style="--c:${hex(wi.color)}"><b>${key}</b><small>${own ? a : ''}</small></div>`;
     }).join('');
     this.set('slots', slots, () => (this.el.slots!.innerHTML = slots));
 
     // ---- Crosshair, charge, hit marker ----
     const style = info?.crosshair ?? 'dot';
     this.set('cross', style, () => (this.el.reticle!.dataset.style = style));
-    const chargeT = w === WeaponId.PrismRail ? t.rail.chargeTime : t.gauntlet.chargeTime;
+    const chargeT = w === WeaponId.PrismRail ? t.rail.chargeTime : w === WeaponId.DropCannon ? t.drop.chargeBeats * sys.beatLen : w === WeaponId.SwarmHive ? 1e9 : t.gauntlet.chargeTime;
     const charge = me.charge >= 0 ? Math.min(1, me.charge / chargeT) : 0;
     const cs = charge.toFixed(2);
     this.set('charge', cs, () => {
@@ -201,6 +215,20 @@ export class CombatHud {
       this.el.charge!.classList.toggle('on', charge > 0);
       this.el.charge!.classList.toggle('full', charge >= 1);
     });
+    // Drop Cannon: the beat ring lands on each beat (inside the bonus window).
+    const beat = w === WeaponId.DropCannon && me.alive && onBeat(sys) ? '1' : '';
+    this.set('beat', beat, () => this.el.beat!.classList.toggle('on', beat === '1'));
+    // Swarm Hive: one pip per lock.
+    const locks = w === WeaponId.SwarmHive && me.charge >= 0 ? '◆'.repeat(me.lockCount) + '◇'.repeat(Math.max(0, t.swarm.maxLocks - me.lockCount)) : '';
+    this.set('locks', locks, () => (this.el.locks!.textContent = locks));
+    // Overclock: the crate mod and its timer, Gauntlet Run stacks.
+    let mod = '';
+    if (me.modT > 0) mod = `OVERCLOCK ${OVERCLOCK_NAMES[Math.log2(me.modMask) | 0] ?? ''} · ${WEAPON_INFO[me.modWeapon]?.icon ?? ''} ${Math.ceil(me.modT)}`;
+    const perm: string[] = [];
+    for (let i = 0; i < me.perm.length; i++) if (me.perm[i]! > 0) perm.push(`${OVERCLOCK_NAMES[i]}${me.perm[i]! > 1 ? ' ×' + me.perm[i] : ''}`);
+    if (perm.length) mod += `${mod ? '  |  ' : ''}${perm.join(' · ')}`;
+    if (me.warhead >= 0) mod = 'GUIDING LAST LIGHT · FIRE TO DETONATE';
+    this.set('mod', mod, () => (this.el.mod!.textContent = mod));
     this.hitT = Math.max(0, this.hitT - dt);
     const hk = this.hitT > 0 ? this.hitKind : '';
     if (!hk) this.hitKind = '';
@@ -229,7 +257,8 @@ export class CombatHud {
 
     // ---- Status: marked target, spawn protection ----
     const marked = sys.fighters.some((o) => o.markT > 0 && o.markBy === me.id);
-    const status = me.protectT > 0 && me.alive ? 'SPAWN PROTECTED' : marked ? 'TARGET MARKED' : '';
+    const dome = me.alive ? inDome(sys, me.s.x, me.s.y + 1, me.s.z) : -1;
+    const status = me.protectT > 0 && me.alive ? 'SPAWN PROTECTED' : me.freezeT > 0 ? 'FROZEN' : dome === AreaKind.SlowDome ? 'SLOW TIME' : dome === AreaKind.HasteDome ? 'HASTE' : marked ? 'TARGET MARKED' : me.echo.active ? 'ECHO LIVE' : '';
     this.set('status', status, () => (this.el.status!.textContent = status));
 
     // ---- Feed ageing ----

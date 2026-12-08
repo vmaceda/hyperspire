@@ -12,7 +12,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CombatSystem } from '../game/combat/combat';
 import { WEAPON_INFO, WeaponId } from '../game/combat/config';
-import { CombatEventType as E, ProjKind, type CombatEvent, type Fighter } from '../game/combat/types';
+import { AreaKind, CombatEventType as E, ProjKind, type CombatEvent, type Fighter } from '../game/combat/types';
+
+const PROJ_KINDS = [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard, ProjKind.Knot, ProjKind.Rocket, ProjKind.Grenade, ProjKind.Warhead] as const;
+const MAX_RINGS = 24;
+const MAX_ROPES = 16;
 
 /** Visor colours for free-for-all contestants (index by fighter id). Teams use red / blue. */
 const FFA_VISORS = [0x22e6ff, 0xff5a3a, 0xffd23a, 0x9aff4a, 0xff4ad8, 0x4a8cff, 0xff9a2a, 0x3affc0, 0xc07aff, 0xffffff, 0xff3a7a, 0x7affea];
@@ -57,7 +61,23 @@ interface FighterVis {
   glowMat: THREE.MeshBasicMaterial;
   mark: THREE.Mesh;
   shield: THREE.Mesh;
+  /** Echo Repeater hologram: a translucent copy standing where the echo was cast. */
+  echo: THREE.Mesh;
   stepT: number;
+}
+
+/** Expanding shockwave ring (Drop Cannon blasts, knot collapses, dome openings). */
+interface Ring extends Pooled {
+  x: number;
+  y: number;
+  z: number;
+  /** Final radius. */
+  r: number;
+  /** Facing (unit), or vertical 0,1,0 for a floor ring. */
+  nx: number;
+  ny: number;
+  nz: number;
+  color: THREE.Color;
 }
 
 interface Pooled {
@@ -109,6 +129,11 @@ export class CombatView {
   private readonly lightningMesh: THREE.InstancedMesh;
   private readonly projMeshes: Record<number, THREE.InstancedMesh> = {};
   private readonly storms: THREE.Mesh[] = [];
+  /** Area materials by AreaKind: Overload storm, singularity, slow dome, haste dome. */
+  private readonly areaMats: THREE.Material[] = [];
+  private readonly rings: Ring[] = [];
+  private readonly ringMesh: THREE.InstancedMesh;
+  private readonly ropeMesh: THREE.InstancedMesh;
   private readonly lights: THREE.PointLight[] = [];
   private lightIdx = 0;
   private readonly m = new THREE.Matrix4();
@@ -152,14 +177,22 @@ export class CombatView {
       [ProjKind.Saw]: new THREE.CylinderGeometry(0.28, 0.28, 0.04, 12),
       [ProjKind.Orb]: new THREE.IcosahedronGeometry(0.32, 1),
       [ProjKind.Shard]: new THREE.OctahedronGeometry(0.22).scale(0.7, 1.4, 0.7),
+      [ProjKind.Knot]: new THREE.TorusKnotGeometry(0.22, 0.07, 32, 6),
+      [ProjKind.Rocket]: new THREE.ConeGeometry(0.09, 0.5, 6).rotateX(Math.PI / 2),
+      [ProjKind.Grenade]: new THREE.DodecahedronGeometry(0.2),
+      [ProjKind.Warhead]: new THREE.ConeGeometry(0.35, 1.6, 8).rotateX(Math.PI / 2),
     };
     const projCol: Record<number, number> = {
       [ProjKind.Bolt]: WEAPON_INFO[WeaponId.Tally]!.color,
       [ProjKind.Saw]: WEAPON_INFO[WeaponId.Buzzhound]!.color,
       [ProjKind.Orb]: WEAPON_INFO[WeaponId.ArcLance]!.color,
       [ProjKind.Shard]: WEAPON_INFO[WeaponId.PrismRail]!.color,
+      [ProjKind.Knot]: WEAPON_INFO[WeaponId.GravityKnot]!.color,
+      [ProjKind.Rocket]: WEAPON_INFO[WeaponId.SwarmHive]!.color,
+      [ProjKind.Grenade]: WEAPON_INFO[WeaponId.ChronoMortar]!.color,
+      [ProjKind.Warhead]: 0xffffff,
     };
-    for (const k of [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard]) {
+    for (const k of PROJ_KINDS) {
       const mat = new THREE.MeshBasicMaterial({ color: projCol[k], toneMapped: false });
       const im = new THREE.InstancedMesh(projGeo[k]!, mat, k === ProjKind.Bolt ? MAX_BOLTS : 48);
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -169,14 +202,35 @@ export class CombatView {
       this.root.add(im);
     }
 
-    // Overload storms.
+    // Areas: Overload storms (wire), singularities (dark core look: violet wire, drawn
+    // tight), slow domes (cool translucent shell) and haste domes (warm shell). One mesh
+    // per area slot; the material is swapped by kind, never created per frame.
     const stormMat = new THREE.MeshBasicMaterial({ color: 0x8a9cff, wireframe: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const knotMat = new THREE.MeshBasicMaterial({ color: WEAPON_INFO[WeaponId.GravityKnot]!.color, wireframe: true, transparent: true, opacity: 0.7, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const slowMat = new THREE.MeshBasicMaterial({ color: 0x3affb0, transparent: true, opacity: 0.13, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const hasteMat = new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.13, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    this.areaMats[AreaKind.Storm] = stormMat;
+    this.areaMats[AreaKind.Singularity] = knotMat;
+    this.areaMats[AreaKind.SlowDome] = slowMat;
+    this.areaMats[AreaKind.HasteDome] = hasteMat;
     for (let i = 0; i < sys.areas.length; i++) {
       const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), stormMat);
       m.visible = false;
       this.storms.push(m);
       this.root.add(m);
     }
+
+    // Shockwave rings and harpoon ropes.
+    this.ringMesh = new THREE.InstancedMesh(new THREE.RingGeometry(0.9, 1, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false }), MAX_RINGS);
+    this.ropeMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), add, MAX_ROPES);
+    for (const im of [this.ringMesh, this.ropeMesh]) {
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.setColorAt(0, this.col.set(0xffffff));
+      im.count = 0;
+      im.frustumCulled = false;
+      this.root.add(im);
+    }
+    for (let i = 0; i < MAX_RINGS; i++) this.rings.push({ life: 0, max: 1, x: 0, y: 0, z: 0, r: 1, nx: 0, ny: 1, nz: 0, color: new THREE.Color() });
 
     // Muzzle-flash lights: a fixed pool that only changes intensity (no shader recompiles).
     for (let i = 0; i < 3; i++) {
@@ -207,7 +261,11 @@ export class CombatView {
     root.add(body, glow, mark, shield);
     root.visible = false;
     this.root.add(root);
-    return { root, body, glow, bodyMat, glowMat, mark, shield, stepT: 0 };
+    const echoMat = new THREE.MeshBasicMaterial({ color: WEAPON_INFO[WeaponId.EchoRepeater]!.color, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const echo = new THREE.Mesh(this.bodyGeo, echoMat);
+    echo.visible = false;
+    this.root.add(echo);
+    return { root, body, glow, bodyMat, glowMat, mark, shield, echo, stepT: 0 };
   }
 
   /** Feed one combat event (call for every event after each sim step). */
@@ -256,6 +314,47 @@ export class CombatView {
         break;
       case E.Respawn:
         this.burst(e.x, e.y + 1, e.z, 0xffffff, 18, 3);
+        break;
+      case E.Knot:
+        // 1 opened, 2 collapsed, 3 repulsed.
+        if (e.value === 1) this.ring(e.x, e.y, e.z, 0, 1, 0, this.sys.t.knot.radius, 0xa06bff, 0.4);
+        else {
+          this.ring(e.x, e.y, e.z, 0, 1, 0, e.value === 3 ? this.sys.t.knot.repulseRadius : this.sys.t.knot.collapseRadius, 0xd0b0ff, 0.45);
+          this.burst(e.x, e.y, e.z, 0xa06bff, 40, 9);
+          this.flash(e.x, e.y, e.z, 0xa06bff, 2);
+        }
+        break;
+      case E.Dome:
+        this.ring(e.x, e.y, e.z, 0, 1, 0, this.sys.t.mortar.domeRadius, e.value ? 0xffa23a : 0x3affb0, 0.5);
+        break;
+      case E.Beat:
+        // Drop Cannon shockwave: a ring travelling out along the aim; gold on the beat,
+        // white during a drop.
+        this.ring(e.x + e.x2 * 2, e.y + e.y2 * 2, e.z + e.z2 * 2, e.x2, e.y2, e.z2, this.sys.t.drop.range * 0.35 * e.value, e.flags & 2 ? 0xffffff : e.flags & 1 ? 0xffd23a : 0xff3a6a, 0.3);
+        if (e.flags & 2) this.ring(e.x, e.y - 1.4, e.z, 0, 1, 0, this.sys.t.drop.dropRange, 0xffffff, 0.8);
+        break;
+      case E.Hook:
+        // 1 yank (rope to the victim), 2 reel (rope to the item): brief taut line.
+        if (e.value === 1 || e.value === 2) this.tracer(e.x, e.y - 0.3, e.z, e.x2, e.y2, e.z2, 0x9aa8c8, 0.03, 0.25);
+        break;
+      case E.Lock:
+        this.ring(e.x, e.y, e.z, 0, 1, 0, 0.9, 0xff8a3a, 0.25);
+        break;
+      case E.Echo:
+        this.burst(e.x, e.y + 1, e.z, 0x6ad0ff, 16, 3);
+        break;
+      case E.Super:
+        if (e.value === 4) {
+          this.ring(e.x, e.y, e.z, 0, 1, 0, this.sys.t.lastLight.radius, 0xffffff, 0.9);
+          this.burst(e.x, e.y, e.z, 0xffffff, 80, 16);
+          this.flash(e.x, e.y, e.z, 0xffffff, 6);
+        }
+        break;
+      case E.Mod:
+        this.burst(e.x, e.y + 1, e.z, 0x3affb0, 24, 4);
+        break;
+      case E.Remix:
+        this.burst(e.x, e.y, e.z, 0xffd23a, 12, 3);
         break;
     }
   }
@@ -314,6 +413,13 @@ export class CombatView {
     }
   }
 
+  private ring(x: number, y: number, z: number, nx: number, ny: number, nz: number, r: number, color: number, life: number): void {
+    let g = this.rings.find((x) => x.life <= 0);
+    if (!g) g = this.rings[0]!;
+    Object.assign(g, { x, y, z, nx, ny, nz, r, life, max: life });
+    g.color.set(color);
+  }
+
   private flash(x: number, y: number, z: number, color: number, intensity = 1): void {
     const l = this.lights[this.lightIdx++ % this.lights.length]!;
     l.position.set(x, y, z);
@@ -328,6 +434,7 @@ export class CombatView {
    */
   update(alpha: number, time: number, dt: number): void {
     const sys = this.sys;
+    let n = 0;
     // ---- Fighters ----
     for (let i = 0; i < sys.fighters.length; i++) {
       const f = sys.fighters[i]!;
@@ -349,6 +456,7 @@ export class CombatView {
       v.glowMat.color.set(f.fury > 0 && Math.sin(time * 12) > 0 ? 0xff2a2a : fighterColor(f));
       v.mark.visible = f.markT > 0 && f.markBy === this.viewer;
       v.shield.visible = f.shield;
+      v.root.scale.x = v.root.scale.z = f.heavy ? 1.5 : 1;
       if (f.shield) v.shield.rotation.z = time * 25;
       // Footsteps: every ~0.34 s while running on the ground.
       const speed = Math.hypot(s.vx, s.vz);
@@ -361,28 +469,68 @@ export class CombatView {
       }
     }
 
+    // ---- Echo holograms (also the viewer's own) ----
+    for (let i = 0; i < sys.fighters.length; i++) {
+      const f = sys.fighters[i]!;
+      const e = this.vis[i]!.echo;
+      e.visible = f.echo.active;
+      if (!e.visible) continue;
+      e.position.set(f.echo.x, f.echo.y, f.echo.z);
+      e.rotation.y = f.echo.yaw;
+      (e.material as THREE.MeshBasicMaterial).opacity = 0.22 + 0.1 * Math.sin(time * 18);
+    }
+
     // ---- Projectiles ----
-    for (const k of [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard]) this.projMeshes[k]!.count = 0;
+    for (const k of PROJ_KINDS) this.projMeshes[k]!.count = 0;
     for (const p of sys.projectiles) {
       if (!p.active) continue;
-      const im = this.projMeshes[p.kind]!;
-      if (im.count >= im.instanceMatrix.count) continue;
+      const im = this.projMeshes[p.kind];
+      if (!im || im.count >= im.instanceMatrix.count) continue;
       const x = p.px + (p.x - p.px) * alpha;
       const y = p.py + (p.y - p.py) * alpha;
       const z = p.pz + (p.z - p.pz) * alpha;
       this.v.set(p.vx, p.vy, p.vz);
       const sp = this.v.length();
-      if (p.kind === ProjKind.Bolt && sp > 0) this.q.setFromUnitVectors(this.up, this.v.multiplyScalar(1 / sp));
+      if ((p.kind === ProjKind.Bolt || p.kind === ProjKind.Rocket || p.kind === ProjKind.Warhead) && sp > 0) this.q.setFromUnitVectors(this.up, this.v.multiplyScalar(1 / sp));
       else if (p.kind === ProjKind.Saw) this.q.setFromAxisAngle(this.v.set(0, 1, 0), time * 30);
       else this.q.setFromAxisAngle(this.v.set(0, 1, 0), time * 3);
-      const pulse = p.kind === ProjKind.Orb ? 1 + Math.sin(time * 20) * 0.15 : 1;
+      const giant = p.mod & 16 ? 2.5 : 1; // ModId.Giant
+      const pulse = (p.kind === ProjKind.Orb || p.kind === ProjKind.Knot ? 1 + Math.sin(time * 20) * 0.15 : 1) * giant;
       this.m.compose(this.s.set(x, y, z), this.q, this.v.set(pulse, pulse, pulse));
       im.setMatrixAt(im.count++, this.m);
     }
-    for (const k of [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard]) this.projMeshes[k]!.instanceMatrix.needsUpdate = true;
+    for (const k of PROJ_KINDS) this.projMeshes[k]!.instanceMatrix.needsUpdate = true;
+
+    // ---- Harpoon ropes (other fighters; the viewer's is drawn by the first-person view) ----
+    n = 0;
+    for (const f of sys.fighters) {
+      if (!f.alive || !f.s.harpoon || f.id === this.viewer || n >= MAX_ROPES) continue;
+      this.segment(this.ropeMesh, n++, f.s.x, f.s.y + 1.2, f.s.z, f.s.hax, f.s.hay, f.s.haz, 0.03, this.col.set(0x9aa8c8));
+    }
+    this.ropeMesh.count = n;
+    this.ropeMesh.instanceMatrix.needsUpdate = true;
+    if (this.ropeMesh.instanceColor) this.ropeMesh.instanceColor.needsUpdate = true;
+
+    // ---- Shockwave rings: grow to full radius with an ease-out, fade ----
+    n = 0;
+    for (const g of this.rings) {
+      if (g.life <= 0) continue;
+      g.life -= dt;
+      if (g.life <= 0) continue;
+      const k = 1 - g.life / g.max;
+      const r = g.r * (1 - (1 - k) * (1 - k));
+      this.q.setFromUnitVectors(this.up, this.v.set(g.nx, g.ny, g.nz));
+      this.m.compose(this.s.set(g.x, g.y, g.z), this.q, this.v.setScalar(Math.max(0.01, r)));
+      this.ringMesh.setMatrixAt(n, this.m);
+      this.ringMesh.setColorAt(n, this.col.copy(g.color).multiplyScalar(1.6 * (1 - k)));
+      n++;
+    }
+    this.ringMesh.count = n;
+    this.ringMesh.instanceMatrix.needsUpdate = true;
+    if (this.ringMesh.instanceColor) this.ringMesh.instanceColor.needsUpdate = true;
 
     // ---- Tracers ----
-    let n = 0;
+    n = 0;
     for (const t of this.tracers) {
       if (t.life <= 0) continue;
       t.life -= dt;
@@ -471,9 +619,20 @@ export class CombatView {
       const m = this.storms[i]!;
       m.visible = a.active;
       if (!a.active) continue;
+      m.material = this.areaMats[a.kind] ?? this.areaMats[0]!;
       m.position.set(a.x, a.y, a.z);
-      m.scale.setScalar(a.radius * (0.9 + 0.1 * Math.sin(time * 40 + i)));
-      m.rotation.set(time * 3, time * 5, 0);
+      if (a.kind === AreaKind.Storm) {
+        m.scale.setScalar(a.radius * (0.9 + 0.1 * Math.sin(time * 40 + i)));
+        m.rotation.set(time * 3, time * 5, 0);
+      } else if (a.kind === AreaKind.Singularity) {
+        // A tight spinning core that breathes; the pull radius is shown by the open ring.
+        m.scale.setScalar(this.sys.t.knot.coreRadius * (1 + 0.25 * Math.sin(time * 9)));
+        m.rotation.set(time * 7, time * 11, 0);
+      } else {
+        // Domes: the shell swells in over 0.25 s and shimmers slowly.
+        m.scale.setScalar(a.radius * Math.min(1, a.age / 0.25) * (1 + 0.01 * Math.sin(time * 4 + i)));
+        m.rotation.set(0, time * 0.4, 0);
+      }
     }
 
     // ---- Lights decay ----

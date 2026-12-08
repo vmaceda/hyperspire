@@ -2,12 +2,12 @@
  * First-person weapon models, built from boxes and cylinders (no external assets), one
  * per weapon, each with a glowing accent in the weapon's colour. Attached to the camera.
  * Animation is render-only: bob from speed, sway from turning, recoil on firing, a
- * charge glow (Gauntlet, Prism Rail), a raise on weapon switch, and Reduced Motion
+ * charge glow (Gauntlet, Prism Rail, Drop Cannon), lock lights (Swarm Hive), a mod pulse, a raise on weapon switch, and Reduced Motion
  * turns bob, sway and recoil off.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WEAPON_INFO, WeaponId } from '../game/combat/config';
+import { WEAPON_IDS, WEAPON_INFO, WeaponId } from '../game/combat/config';
 import type { Fighter } from '../game/combat/types';
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -46,6 +46,48 @@ function parts(w: WeaponId): [THREE.BufferGeometry[], THREE.BufferGeometry[]] {
         [box(0.07, 0.08, 0.56, 0, 0, -0.14), box(0.05, 0.12, 0.07, 0, -0.09, 0.08), box(0.03, 0.05, 0.18, 0, 0.065, 0.02)],
         [box(0.012, 0.012, 0.5, 0.04, 0.02, -0.16), box(0.012, 0.012, 0.5, -0.04, 0.02, -0.16), new THREE.OctahedronGeometry(0.03).translate(0, 0.1, 0.02)],
       ];
+    case WeaponId.GravityKnot:
+      // Stubby lobber with a caged knot in a violet ring.
+      return [
+        [box(0.1, 0.1, 0.26, 0, 0, -0.02), cyl(0.05, 0.12, 0, 0.01, -0.2), box(0.05, 0.11, 0.06, 0, -0.08, 0.06)],
+        [new THREE.TorusKnotGeometry(0.035, 0.012, 24, 5).translate(0, 0.01, -0.28), new THREE.TorusGeometry(0.06, 0.01, 6, 16).translate(0, 0.01, -0.26)],
+      ];
+    case WeaponId.SwarmHive:
+      // A honeycomb pod of rocket tubes over the hand.
+      return [
+        [box(0.16, 0.12, 0.28, 0, 0.02, -0.06), box(0.05, 0.1, 0.06, 0, -0.08, 0.06)],
+        [cyl(0.02, 0.04, -0.045, 0.045, -0.21), cyl(0.02, 0.04, 0.045, 0.045, -0.21), cyl(0.02, 0.04, 0, 0.02, -0.21), cyl(0.02, 0.04, -0.045, -0.005, -0.21), cyl(0.02, 0.04, 0.045, -0.005, -0.21)],
+      ];
+    case WeaponId.ChronoMortar:
+      // Short fat tube with a clock-face ring.
+      return [
+        [cyl(0.06, 0.3, 0, 0.01, -0.1), box(0.05, 0.11, 0.06, 0, -0.08, 0.06)],
+        [new THREE.TorusGeometry(0.07, 0.01, 6, 20).translate(0, 0.01, -0.2), box(0.01, 0.05, 0.01, 0, 0.035, -0.205), box(0.035, 0.01, 0.01, 0.015, 0.01, -0.205)],
+      ];
+    case WeaponId.MagnetHarpoon:
+      // Spear gun: long rail, horseshoe magnet head.
+      return [
+        [box(0.05, 0.06, 0.5, 0, 0, -0.12), box(0.05, 0.11, 0.06, 0, -0.08, 0.06), box(0.12, 0.03, 0.03, 0, 0, -0.37)],
+        [box(0.02, 0.06, 0.03, -0.05, 0.025, -0.38), box(0.02, 0.06, 0.03, 0.05, 0.025, -0.38), box(0.012, 0.012, 0.4, 0, 0.04, -0.12)],
+      ];
+    case WeaponId.EchoRepeater:
+      // Compact SMG with a hologram fin.
+      return [
+        [box(0.07, 0.08, 0.32, 0, 0, -0.07), box(0.045, 0.12, 0.05, 0, -0.08, 0.04), box(0.03, 0.09, 0.04, 0, -0.07, -0.12)],
+        [box(0.005, 0.07, 0.2, 0, 0.075, -0.05), cyl(0.015, 0.05, 0, 0, -0.25)],
+      ];
+    case WeaponId.DropCannon:
+      // Speaker cone cannon.
+      return [
+        [box(0.14, 0.14, 0.22, 0, 0, 0), new THREE.CylinderGeometry(0.1, 0.06, 0.14, 14).rotateX(-Math.PI / 2).translate(0, 0, -0.18), box(0.05, 0.11, 0.06, 0, -0.1, 0.06)],
+        [new THREE.TorusGeometry(0.095, 0.012, 6, 20).translate(0, 0, -0.25), new THREE.CircleGeometry(0.035, 12).translate(0, 0, -0.2)],
+      ];
+    case WeaponId.LastLight:
+      // A white launcher with a nose cone in it.
+      return [
+        [cyl(0.075, 0.6, 0, 0.02, -0.1), box(0.05, 0.11, 0.06, 0, -0.1, 0.06)],
+        [new THREE.ConeGeometry(0.06, 0.16, 10).rotateX(-Math.PI / 2).translate(0, 0.02, -0.44), new THREE.TorusGeometry(0.08, 0.01, 6, 20).translate(0, 0.02, 0.15)],
+      ];
     default:
       return [[box(0.01, 0.01, 0.01, 0, 0, 0)], [box(0.01, 0.01, 0.01, 0, 0, 0)]];
   }
@@ -70,10 +112,11 @@ export class ViewModel {
   private lastPitch = 0;
   private readonly tmp = new THREE.Color();
   private readonly fury = new THREE.Color(0xff2a2a);
+  private readonly tmp2 = new THREE.Color();
 
   constructor() {
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x343a4c, roughness: 0.35, metalness: 0.7 });
-    for (const w of [WeaponId.Gauntlet, WeaponId.Tally, WeaponId.Doorbreaker, WeaponId.Buzzhound, WeaponId.ArcLance, WeaponId.PrismRail]) {
+    for (const w of [...WEAPON_IDS, WeaponId.LastLight]) {
       const [b, g] = parts(w);
       const glow = new THREE.MeshBasicMaterial({ color: WEAPON_INFO[w]!.color, toneMapped: false });
       const make = (): THREE.Group => {
@@ -140,6 +183,10 @@ export class ViewModel {
     let gain = 1;
     if (f.charge >= 0) gain = 1 + Math.min(1, f.charge / 0.6) * 2.5;
     if (f.beam) gain = 1.5 + Math.sin(time * 60) * 0.8;
+    // Swarm Hive: tubes light up one per lock.
+    if (want === WeaponId.SwarmHive) gain = 1 + f.lockCount * 0.5;
+    // Crate mod on this weapon: a slow mint pulse.
+    if (f.modT > 0 && f.modWeapon === want) base.lerp(this.tmp2.set(0x3affb0), 0.35 + 0.35 * Math.sin(time * 6));
     if (f.fury > 0) base.lerp(this.fury, 0.5 + 0.5 * Math.sin(time * 10));
     m.glow.color.copy(base).multiplyScalar(gain);
   }
