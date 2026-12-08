@@ -6,6 +6,17 @@ import GUI from 'lil-gui';
 import type { Config } from '../core/config';
 import type { MovementTunables } from '../game/movement/tunables';
 import type { GenTunables } from '../world/gen/config';
+import type { CombatTunables } from '../game/combat/config';
+import type { DroneTunables } from '../ai/drone';
+import type { AudioTunables } from '../audio/audio';
+
+export interface CombatPanel {
+  combat: CombatTunables;
+  drones: DroneTunables;
+  audio: AudioTunables;
+  /** Rebuild the match (drone count changes). */
+  restart: () => void;
+}
 
 export interface MapActions {
   regenerate: () => void;
@@ -31,9 +42,59 @@ export interface DebugActions {
 export class DebugPanel {
   readonly gui: GUI;
 
-  constructor(cfg: Config, mv: MovementTunables, actions: DebugActions, onNoclip: (on: boolean) => void, map?: { actions: MapActions; gen: GenTunables }) {
+  constructor(cfg: Config, mv: MovementTunables, actions: DebugActions, onNoclip: (on: boolean) => void, map?: { actions: MapActions; gen: GenTunables }, cp?: CombatPanel) {
     this.gui = new GUI({ title: 'HYPERSPIRE debug (F1)', width: 320 });
     const g = this.gui;
+
+    if (cp) {
+      const c = cp.combat;
+      const cf = g.addFolder('Combat');
+      cf.add(c, 'selfDamageScale', 0, 1, 0.05).name('Self splash damage');
+      cf.add(c, 'armorAbsorb', 0, 1, 0.01).name('Armour absorbs');
+      cf.add(c, 'respawnDelay', 0, 5, 0.1).name('Respawn delay (s)');
+      cf.add(c, 'spawnProtection', 0, 5, 0.1).name('Spawn protection (s)');
+      cf.add(c, 'weaponSwitchTime', 0, 0.6, 0.01).name('Weapon switch (s)');
+      cf.add(c, 'hitRadius', 0.3, 0.8, 0.01).name('Hitbox radius (m)');
+      const aa = cf.addFolder('Aim assist (controller, touch)');
+      aa.add(c.aimAssist, 'enabled');
+      aa.add(c.aimAssist, 'slowdown', 0.1, 1, 0.05);
+      aa.add(c.aimAssist, 'coneDeg', 1, 15, 0.5).name('cone (deg)');
+      aa.add(c.aimAssist, 'pull', 0, 6, 0.1).name('pull (1/s)');
+      aa.close();
+      const wf = g.addFolder('Weapons');
+      const num = (folder: GUI, o: Record<string, unknown>, keys: [string, number, number, number][]): void => {
+        for (const [k, a, b, st] of keys) folder.add(o, k, a, b, st);
+      };
+      const w1 = wf.addFolder('1 Kinetic Gauntlet');
+      num(w1, c.gauntlet as unknown as Record<string, unknown>, [['tapDamage', 5, 100, 1], ['chargedDamage', 10, 200, 1], ['chargeTime', 0.1, 2, 0.05], ['refire', 0.1, 1.5, 0.05], ['range', 1, 4, 0.1], ['floorLaunch', 4, 25, 0.5], ['parrySpeedScale', 1, 4, 0.1]]);
+      const w2 = wf.addFolder('2 Tally Pistol');
+      num(w2, c.tally as unknown as Record<string, unknown>, [['damage', 1, 50, 1], ['refire', 0.05, 1, 0.01], ['speed', 20, 300, 5], ['burstDamage', 1, 50, 1], ['markTime', 0, 10, 0.5]]);
+      const w3 = wf.addFolder('3 Doorbreaker');
+      num(w3, c.doorbreaker as unknown as Record<string, unknown>, [['pellets', 1, 24, 1], ['pelletDamage', 1, 20, 0.5], ['spreadDeg', 0, 15, 0.5], ['refire', 0.2, 2, 0.05], ['pelletKnockback', 0, 4, 0.1], ['slugDamage', 5, 150, 1], ['jumpHeight', 0, 8, 0.25]]);
+      const w4 = wf.addFolder('4 Buzzhound');
+      num(w4, c.buzzhound as unknown as Record<string, unknown>, [['damage', 5, 100, 1], ['speed', 10, 80, 1], ['refire', 0.1, 2, 0.05], ['bounces', 0, 10, 1], ['bounceSpeedup', 1, 1.5, 0.01], ['homeRange', 0, 20, 0.5], ['shieldDps', 0, 200, 5]]);
+      const w5 = wf.addFolder('5 Arc Lance');
+      num(w5, c.arc as unknown as Record<string, unknown>, [['dps', 10, 200, 5], ['range', 5, 60, 1], ['chainCount', 0, 6, 1], ['chainRange', 1, 12, 0.5], ['orbDamage', 5, 150, 1], ['overloadDps', 0, 200, 5], ['overloadRadius', 1, 10, 0.5]]);
+      const w6 = wf.addFolder('6 Prism Rail');
+      num(w6, c.rail as unknown as Record<string, unknown>, [['minDamage', 1, 150, 1], ['maxDamage', 10, 200, 1], ['chargeTime', 0, 2, 0.05], ['refire', 0.2, 3, 0.05], ['pierceThickness', 0, 2, 0.05], ['splitBeams', 1, 9, 1], ['splitSpreadDeg', 1, 30, 0.5]]);
+      for (const f of [w1, w2, w3, w4, w5, w6]) f.close();
+      wf.close();
+      const df = g.addFolder('Target drones');
+      df.add(cp.drones, 'count', 0, 11, 1).name('Count (restarts match)').onFinishChange(cp.restart);
+      df.add(cp.drones, 'shootBack').name('Shoot back');
+      df.add(cp.drones, 'turnRate', 30, 900, 10).name('Turn rate (deg/s)');
+      df.add(cp.drones, 'reaction', 0, 2, 0.05).name('Reaction (s)');
+      df.add(cp.drones, 'aimError', 0, 20, 0.5).name('Aim error (deg)');
+      df.add(cp, 'restart').name('Restart match');
+      df.close();
+      const af = g.addFolder('Audio');
+      af.add(cp.audio, 'master', 0, 1, 0.05);
+      af.add(cp.audio, 'sfx', 0, 1, 0.05).name('effects');
+      af.add(cp.audio, 'announcer', 0, 1, 0.05);
+      af.add(cp.audio, 'voice').name('Announcer voice');
+      af.close();
+      cf.close();
+    }
 
     if (map) {
       const mf = g.addFolder('Map generator');
@@ -42,9 +103,9 @@ export class DebugPanel {
       mf.add(a, 'newSeed').name('New random seed (G)');
       mf.add(a, 'seedScreen').name('Seed screen (M)');
       mf.add(a, 'exportJson').name('Export map JSON');
-      mf.add(a, 'nav').name('Nav graph overlay (7)').listen().onChange(a.onOverlay);
-      mf.add(a, 'heatmap').name('Item heatmap (8)').listen().onChange(a.onOverlay);
-      mf.add(a, 'sightlines').name('Sightline lanes (9)').listen().onChange(a.onOverlay);
+      mf.add(a, 'nav').name('Nav graph overlay (F6)').listen().onChange(a.onOverlay);
+      mf.add(a, 'heatmap').name('Item heatmap (F7)').listen().onChange(a.onOverlay);
+      mf.add(a, 'sightlines').name('Sightline lanes (F8)').listen().onChange(a.onOverlay);
       const gt = mf.addFolder('Generator tunables (apply on regenerate)');
       gt.add(map.gen, 'maxSightline', 30, 120, 1).name('Max sightline (m)');
       gt.add(map.gen, 'spawnFairness', 0.05, 0.5, 0.01).name('Spawn fairness band');
@@ -121,6 +182,7 @@ export class DebugPanel {
     comfort.add(cfg.render, 'reducedMotion').name('Reduced Motion');
     comfort.add(cfg.render, 'fovKickMax', 0, 12, 0.5).name('Speed FOV kick (°)');
     comfort.add(cfg.render, 'landingDip').name('Landing dip');
+    comfort.add(cfg.render, 'screenShake', 0, 1, 0.05).name('Screen shake');
     comfort.close();
 
     const input = g.addFolder('Input');

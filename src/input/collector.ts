@@ -21,6 +21,8 @@ import { clampUnit, shapeStick, type Vec2Out } from './shaping';
 import { mouseRadiansPerCount, type InputTunables } from '../core/config';
 
 const DEG = Math.PI / 180;
+/** Number keys 1..9, 0 select weapon slots 1..10. */
+const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
 
 export class InputCollector {
   // Keyboard and mouse
@@ -85,6 +87,8 @@ export class InputCollector {
     this.lastDevice = 'kbm';
     if (this.keysDown.has(code)) return; // ignore key repeat
     this.keysDown.add(code);
+    const slot = WEAPON_KEYS.indexOf(code);
+    if (slot >= 0) this.selectWeapon(slot + 1);
     if (timeMs >= 0 && this.tunables.doubleTapDodge) this.checkDoubleTap(code, timeMs);
     this.refreshEdges();
   }
@@ -113,6 +117,13 @@ export class InputCollector {
       this.lastTap[dir] = timeMs;
     }
   }
+
+  /** Pick a weapon slot directly (number keys, HUD tap, wheel). Latched until the next tick. */
+  selectWeapon(slot: number): void {
+    this.weaponLatch = slot;
+  }
+
+  private weaponLatch = 0;
 
   /** A directional dodge (double-tap or swipe): latched until the next tick. */
   latchDodge(x: number, y: number): void {
@@ -310,6 +321,9 @@ export class InputCollector {
       out.pressed |= bit(Action.PrevWeapon);
       this.wheelSteps++;
     }
+
+    out.weapon = this.weaponLatch;
+    this.weaponLatch = 0;
 
     out.device = this.lastDevice;
     return out;

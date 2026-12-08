@@ -217,10 +217,11 @@ test('a seeded map generates in the worker with the same hash as in Node', async
   expect(map.spawns).toBe(golden.spawns.length);
   await expect(page.locator('.hud-seed')).toContainText(seed);
 
-  // The player stands at the first spawn and can move.
+  // The player stands at a spawn point (combat picks the one farthest from the drones) and can move.
   await waitTicks(page, 20);
   const before = await cam(page);
-  expect(Math.hypot(before.x - golden.spawns[0]!.pos[0], before.z - golden.spawns[0]!.pos[2])).toBeLessThan(1.5);
+  const near = Math.min(...golden.spawns.map((sp) => Math.hypot(before.x - sp.pos[0], before.z - sp.pos[2])));
+  expect(near).toBeLessThan(1.5);
   await page.keyboard.down('KeyW');
   await waitTicks(page, 30);
   await page.keyboard.up('KeyW');
@@ -233,4 +234,67 @@ test('a seeded map generates in the worker with the same hash as in Node', async
   await page.keyboard.press('KeyM');
   await expect(page.locator('.seed-screen')).toHaveClass(/open/);
   expect(errors).toEqual([]);
+});
+
+test('a combat match runs: scripted fire hits drones, HUD and kill feed work, no errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('./?seed=PEBBLE-TITAN-HAWK-18&mode=frenzy&quality=low');
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.ready === true, null, { timeout: 60_000 });
+  await expect(page.locator('.chud')).toBeVisible();
+  const fighters = await page.evaluate(() => (window as any).__HYPERSPIRE__.combat.fighters.length as number);
+  expect(fighters).toBe(6);
+
+  // About 30 s of sim time: every 10 ticks, turn toward the nearest living drone and
+  // hold the controller's right trigger (Fire). Pointer lock is not available headless,
+  // so the emulated pad drives the weapon; aim assist is active for it.
+  await page.evaluate(() => ((window as any).__fakePadOn = true));
+  const end = (await page.evaluate(() => (window as any).__HYPERSPIRE__.tick as number)) + 1800;
+  let round = 0;
+  while ((await page.evaluate(() => (window as any).__HYPERSPIRE__.tick as number)) < end) {
+    await page.evaluate((r) => {
+      const w = window as any;
+      const c = w.__HYPERSPIRE__.sim.combat;
+      const me = c.fighters[0];
+      let best = null;
+      let bd = 1e9;
+      for (const f of c.fighters) {
+        if (f === me || !f.alive) continue;
+        const d = Math.hypot(f.s.x - me.s.x, f.s.y - me.s.y, f.s.z - me.s.z);
+        if (d < bd) {
+          bd = d;
+          best = f;
+        }
+      }
+      if (best && me.alive) {
+        const dx = best.s.x - me.s.x;
+        const dz = best.s.z - me.s.z;
+        const dy = best.s.y + best.s.height * 0.55 - (me.s.y + me.s.height - 0.18);
+        me.s.yaw = Math.atan2(-dx, -dz);
+        me.s.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+      }
+      // Alternate between holding fire and a short release (so taps and respawns happen).
+      const rt = w.__fakePad.buttons[7];
+      rt.pressed = r % 4 !== 3;
+      rt.value = rt.pressed ? 1 : 0;
+    }, round++);
+    await waitTicks(page, 10);
+  }
+  await page.evaluate(() => {
+    const rt = (window as any).__fakePad.buttons[7];
+    rt.pressed = false;
+    rt.value = 0;
+  });
+  const stats = await page.evaluate(() => (window as any).__HYPERSPIRE__.combat.stats);
+  expect(stats.shots).toBeGreaterThan(20);
+  expect(stats.hits).toBeGreaterThan(0);
+  expect(stats.events).toBeGreaterThan(100);
+  // The scoreboard opens on its key.
+  await page.keyboard.down('Tab');
+  await expect(page.locator('.ch-board')).toBeVisible();
+  await page.keyboard.up('Tab');
+  expect(errors, errors.join('\n')).toEqual([]);
 });

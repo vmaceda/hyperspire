@@ -1,0 +1,532 @@
+/**
+ * Combat visuals: other fighters (low-poly armoured contestants with glowing visors),
+ * projectiles, hitscan tracers, Arc Lance lightning, impact sparks, frag shatter (glowing
+ * voxel cubes that fade in 2 s), Overload storms, Buzzhound shields, the Tally mark
+ * outline (seen through walls) and pooled muzzle-flash lights.
+ *
+ * Reads the simulation and its events; never writes to them. Everything is pooled or
+ * instanced: no allocation per frame, and a fixed number of draw calls however busy the
+ * fight gets (about 2 per visible fighter plus one per effect type).
+ */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { CombatSystem } from '../game/combat/combat';
+import { WEAPON_INFO, WeaponId } from '../game/combat/config';
+import { CombatEventType as E, ProjKind, type CombatEvent, type Fighter } from '../game/combat/types';
+
+/** Visor colours for free-for-all contestants (index by fighter id). Teams use red / blue. */
+const FFA_VISORS = [0x22e6ff, 0xff5a3a, 0xffd23a, 0x9aff4a, 0xff4ad8, 0x4a8cff, 0xff9a2a, 0x3affc0, 0xc07aff, 0xffffff, 0xff3a7a, 0x7affea];
+const TEAM_COLORS = [0xff3a3a, 0x3a8aff];
+
+export function fighterColor(f: Fighter): number {
+  return f.team >= 0 ? TEAM_COLORS[f.team]! : FFA_VISORS[f.id % FFA_VISORS.length]!;
+}
+
+const box = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+
+/** Contestant body (feet at y = 0, facing -Z), 1.8 m tall. */
+function bodyGeometry(): THREE.BufferGeometry {
+  return mergeGeometries([
+    box(0.2, 0.8, 0.24, -0.14, 0.4, 0), // legs
+    box(0.2, 0.8, 0.24, 0.14, 0.4, 0),
+    box(0.62, 0.62, 0.36, 0, 1.12, 0), // torso
+    box(0.86, 0.18, 0.4, 0, 1.4, 0), // shoulders
+    box(0.16, 0.56, 0.18, -0.4, 1.12, -0.04), // arms
+    box(0.16, 0.56, 0.18, 0.4, 1.12, -0.04),
+    box(0.38, 0.34, 0.36, 0, 1.64, 0), // head
+    box(0.12, 0.12, 0.6, 0.3, 1.0, -0.36), // weapon
+  ])!;
+}
+
+/** Emissive parts: visor, chest stripe, shoulder lights, weapon tip. */
+function glowGeometry(): THREE.BufferGeometry {
+  return mergeGeometries([
+    box(0.32, 0.09, 0.04, 0, 1.66, -0.19),
+    box(0.1, 0.36, 0.04, 0, 1.14, -0.19),
+    box(0.06, 0.06, 0.42, -0.4, 1.46, 0),
+    box(0.06, 0.06, 0.42, 0.4, 1.46, 0),
+    box(0.08, 0.08, 0.06, 0.3, 1.0, -0.68),
+  ])!;
+}
+
+interface FighterVis {
+  root: THREE.Group;
+  body: THREE.Mesh;
+  glow: THREE.Mesh;
+  bodyMat: THREE.MeshStandardMaterial;
+  glowMat: THREE.MeshBasicMaterial;
+  mark: THREE.Mesh;
+  shield: THREE.Mesh;
+  stepT: number;
+}
+
+interface Pooled {
+  life: number;
+  max: number;
+}
+
+interface Tracer extends Pooled {
+  ax: number;
+  ay: number;
+  az: number;
+  bx: number;
+  by: number;
+  bz: number;
+  width: number;
+  color: THREE.Color;
+}
+
+interface Particle extends Pooled {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  floor: number;
+  size: number;
+  color: THREE.Color;
+}
+
+const MAX_TRACERS = 160;
+const MAX_SPARKS = 400;
+const MAX_CUBES = 900;
+const MAX_BOLTS = 128;
+const MAX_LIGHTNING = 240;
+
+export class CombatView {
+  readonly root = new THREE.Group();
+  private readonly vis: FighterVis[] = [];
+  private readonly bodyGeo = bodyGeometry();
+  private readonly glowGeo = glowGeometry();
+
+  private readonly tracers: Tracer[] = [];
+  private readonly tracerMesh: THREE.InstancedMesh;
+  private readonly sparks: Particle[] = [];
+  private readonly sparkMesh: THREE.InstancedMesh;
+  private readonly cubes: Particle[] = [];
+  private readonly cubeMesh: THREE.InstancedMesh;
+  private readonly lightningMesh: THREE.InstancedMesh;
+  private readonly projMeshes: Record<number, THREE.InstancedMesh> = {};
+  private readonly storms: THREE.Mesh[] = [];
+  private readonly lights: THREE.PointLight[] = [];
+  private lightIdx = 0;
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly v = new THREE.Vector3();
+  private readonly s = new THREE.Vector3();
+  private readonly up = new THREE.Vector3(0, 0, 1);
+  private readonly col = new THREE.Color();
+  private seed = 1;
+
+  /** Called for enemy footsteps so audio can play them (position, fighter id). */
+  onStep: ((x: number, y: number, z: number, id: number) => void) | null = null;
+
+  constructor(
+    private readonly sys: CombatSystem,
+    /** Fighter whose eyes we see through (hidden, and the mark outline is for them). */
+    private readonly viewer: number,
+  ) {
+    for (const f of sys.fighters) this.vis.push(this.makeFighter(f));
+
+    const add = new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false });
+    this.tracerMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), add, MAX_TRACERS);
+    this.sparkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), add, MAX_SPARKS);
+    this.lightningMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0, 0.5), add, MAX_LIGHTNING);
+    const cubeMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    this.cubeMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), cubeMat, MAX_CUBES);
+    for (const im of [this.tracerMesh, this.sparkMesh, this.lightningMesh, this.cubeMesh]) {
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.setColorAt(0, this.col.set(0xffffff));
+      im.count = 0;
+      im.frustumCulled = false;
+      this.root.add(im);
+    }
+    for (let i = 0; i < MAX_TRACERS; i++) this.tracers.push({ life: 0, max: 1, ax: 0, ay: 0, az: 0, bx: 0, by: 0, bz: 0, width: 0.03, color: new THREE.Color() });
+    for (let i = 0; i < MAX_SPARKS; i++) this.sparks.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, floor: -1e9, size: 0.06, color: new THREE.Color() });
+    for (let i = 0; i < MAX_CUBES; i++) this.cubes.push({ life: 0, max: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, floor: -1e9, size: 0.16, color: new THREE.Color() });
+
+    // Projectiles, one instanced mesh per kind.
+    const projGeo: Record<number, THREE.BufferGeometry> = {
+      [ProjKind.Bolt]: new THREE.BoxGeometry(0.07, 0.07, 0.7),
+      [ProjKind.Saw]: new THREE.CylinderGeometry(0.28, 0.28, 0.04, 12),
+      [ProjKind.Orb]: new THREE.IcosahedronGeometry(0.32, 1),
+      [ProjKind.Shard]: new THREE.OctahedronGeometry(0.22).scale(0.7, 1.4, 0.7),
+    };
+    const projCol: Record<number, number> = {
+      [ProjKind.Bolt]: WEAPON_INFO[WeaponId.Tally]!.color,
+      [ProjKind.Saw]: WEAPON_INFO[WeaponId.Buzzhound]!.color,
+      [ProjKind.Orb]: WEAPON_INFO[WeaponId.ArcLance]!.color,
+      [ProjKind.Shard]: WEAPON_INFO[WeaponId.PrismRail]!.color,
+    };
+    for (const k of [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard]) {
+      const mat = new THREE.MeshBasicMaterial({ color: projCol[k], toneMapped: false });
+      const im = new THREE.InstancedMesh(projGeo[k]!, mat, k === ProjKind.Bolt ? MAX_BOLTS : 48);
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      im.count = 0;
+      im.frustumCulled = false;
+      this.projMeshes[k] = im;
+      this.root.add(im);
+    }
+
+    // Overload storms.
+    const stormMat = new THREE.MeshBasicMaterial({ color: 0x8a9cff, wireframe: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    for (let i = 0; i < sys.areas.length; i++) {
+      const m = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), stormMat);
+      m.visible = false;
+      this.storms.push(m);
+      this.root.add(m);
+    }
+
+    // Muzzle-flash lights: a fixed pool that only changes intensity (no shader recompiles).
+    for (let i = 0; i < 3; i++) {
+      const l = new THREE.PointLight(0xffffff, 0, 9, 2);
+      this.lights.push(l);
+      this.root.add(l);
+    }
+  }
+
+  private makeFighter(f: Fighter): FighterVis {
+    const color = fighterColor(f);
+    const root = new THREE.Group();
+    // Body is a mid-grey lit by the scene plus a faint emissive tint of the contestant's
+    // colour, so silhouettes read against dark walls at range.
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5a6078, roughness: 0.5, metalness: 0.2, emissive: color, emissiveIntensity: 0.18, transparent: true });
+    const glowMat = new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true });
+    const body = new THREE.Mesh(this.bodyGeo, bodyMat);
+    const glow = new THREE.Mesh(this.glowGeo, glowMat);
+    // Tally mark: a magenta silhouette drawn on top of everything (through walls).
+    const markMat = new THREE.MeshBasicMaterial({ color: 0xff3af0, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, toneMapped: false });
+    const mark = new THREE.Mesh(this.bodyGeo, markMat);
+    mark.renderOrder = 10;
+    mark.visible = false;
+    const shieldMat = new THREE.MeshBasicMaterial({ color: WEAPON_INFO[WeaponId.Buzzhound]!.color, transparent: true, opacity: 0.6, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const shield = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.75, 20), shieldMat);
+    shield.position.set(0, 1.2, -0.75);
+    shield.visible = false;
+    root.add(body, glow, mark, shield);
+    root.visible = false;
+    this.root.add(root);
+    return { root, body, glow, bodyMat, glowMat, mark, shield, stepT: 0 };
+  }
+
+  /** Feed one combat event (call for every event after each sim step). */
+  onEvent(e: CombatEvent): void {
+    const info = WEAPON_INFO[e.weapon];
+    switch (e.type) {
+      case E.Tracer: {
+        const rail = e.weapon === WeaponId.PrismRail;
+        this.tracer(e.x, e.y - (e.a === this.viewer ? 0.18 : 0), e.z, e.x2, e.y2, e.z2, info?.color ?? 0xffffff, rail ? 0.09 : 0.025, rail ? 0.6 : 0.12);
+        if (rail) this.tracer(e.x, e.y - (e.a === this.viewer ? 0.18 : 0), e.z, e.x2, e.y2, e.z2, 0xffffff, 0.025, 0.35);
+        break;
+      }
+      case E.Impact:
+        this.burst(e.x, e.y, e.z, info?.color ?? 0xffffff, e.weapon === WeaponId.ArcLance && e.value === 2 ? 26 : 8, e.weapon === WeaponId.ArcLance && e.value === 2 ? 7 : 4);
+        break;
+      case E.Bounce:
+        this.burst(e.x, e.y, e.z, 0xffffff, 5, 5);
+        break;
+      case E.Hit:
+        if (e.a >= 0) this.burst(e.x, e.y, e.z, 0xff3a3a, 4, 3);
+        break;
+      case E.Shot:
+        if (e.weapon !== WeaponId.Gauntlet && e.value !== -1) this.flash(e.x, e.y, e.z, info?.color ?? 0xffffff);
+        break;
+      case E.Frag:
+        this.shatter(this.sys.fighters[e.b]!);
+        break;
+      case E.Split:
+        this.burst(e.x, e.y, e.z, 0xffffff, 30, 6);
+        this.flash(e.x, e.y, e.z, 0xff4ad8, 2);
+        break;
+      case E.Overload:
+        this.burst(e.x, e.y, e.z, 0x9aa8ff, 50, 9);
+        this.flash(e.x, e.y, e.z, 0x8a9cff, 3);
+        break;
+      case E.Parry:
+        this.burst(e.x, e.y, e.z, 0xffb03a, 14, 6);
+        break;
+      case E.Block:
+      case E.ShieldBreak:
+        this.burst(e.x, e.y, e.z, 0xff6a2a, 10, 5);
+        break;
+      case E.ShotgunJump:
+      case E.FloorLaunch:
+        this.burst(e.x, e.y + 0.1, e.z, 0xffe25a, 16, 4);
+        break;
+      case E.Respawn:
+        this.burst(e.x, e.y + 1, e.z, 0xffffff, 18, 3);
+        break;
+    }
+  }
+
+  private rand(): number {
+    // Render-only noise (does not touch the simulation's RNG).
+    this.seed = (this.seed * 1664525 + 1013904223) >>> 0;
+    return this.seed / 4294967296;
+  }
+
+  private tracer(ax: number, ay: number, az: number, bx: number, by: number, bz: number, color: number, width: number, life: number): void {
+    let t = this.tracers.find((x) => x.life <= 0);
+    if (!t) t = this.tracers[0]!;
+    Object.assign(t, { ax, ay, az, bx, by, bz, width, life, max: life });
+    t.color.set(color);
+  }
+
+  private burst(x: number, y: number, z: number, color: number, n: number, speed: number): void {
+    for (let i = 0; i < n; i++) {
+      let p = this.sparks.find((s) => s.life <= 0);
+      if (!p) p = this.sparks[(this.rand() * MAX_SPARKS) | 0]!;
+      const a = this.rand() * Math.PI * 2;
+      const u = this.rand() * 2 - 1;
+      const r = Math.sqrt(1 - u * u);
+      const sp = speed * (0.4 + this.rand() * 0.8);
+      Object.assign(p, { x, y, z, vx: Math.cos(a) * r * sp, vy: u * sp + speed * 0.3, vz: Math.sin(a) * r * sp, life: 0.35 + this.rand() * 0.3, floor: -1e9, size: 0.05 + this.rand() * 0.05 });
+      p.max = p.life;
+      p.color.set(color);
+    }
+  }
+
+  /** Frag: the contestant breaks into glowing voxel cubes that fall and fade over 2 s. */
+  private shatter(f: Fighter): void {
+    const col = fighterColor(f);
+    const floor = f.s.y;
+    for (let i = 0; i < 46; i++) {
+      let c = this.cubes.find((x) => x.life <= 0);
+      if (!c) c = this.cubes[(this.rand() * MAX_CUBES) | 0]!;
+      const h = this.rand() * 1.75;
+      const a = this.rand() * Math.PI * 2;
+      const r = this.rand() * 0.35;
+      const out = 2 + this.rand() * 4;
+      Object.assign(c, {
+        x: f.s.x + Math.cos(a) * r,
+        y: f.s.y + h,
+        z: f.s.z + Math.sin(a) * r,
+        vx: Math.cos(a) * out + f.s.vx * 0.3,
+        vy: 2 + this.rand() * 5,
+        vz: Math.sin(a) * out + f.s.vz * 0.3,
+        life: 2,
+        max: 2,
+        floor,
+        size: 0.12 + this.rand() * 0.12,
+      });
+      c.color.set(i % 4 === 0 ? 0xffffff : i % 2 === 0 ? col : 0x3a4258);
+    }
+  }
+
+  private flash(x: number, y: number, z: number, color: number, intensity = 1): void {
+    const l = this.lights[this.lightIdx++ % this.lights.length]!;
+    l.position.set(x, y, z);
+    l.color.set(color);
+    l.intensity = 30 * intensity;
+    l.userData.decay = 30 * intensity;
+  }
+
+  /**
+   * Draw the current state. `alpha` interpolates between the previous and current sim
+   * tick; `dt` is the display frame time (effects age in real time).
+   */
+  update(alpha: number, time: number, dt: number): void {
+    const sys = this.sys;
+    // ---- Fighters ----
+    for (let i = 0; i < sys.fighters.length; i++) {
+      const f = sys.fighters[i]!;
+      const v = this.vis[i]!;
+      if (f.id === this.viewer || !f.alive) {
+        v.root.visible = false;
+        continue;
+      }
+      v.root.visible = true;
+      const p = f.prev;
+      const s = f.s;
+      v.root.position.set(p.x + (s.x - p.x) * alpha, p.y + (s.y - p.y) * alpha, p.z + (s.z - p.z) * alpha);
+      v.root.rotation.y = s.yaw;
+      v.root.scale.y = s.height / 1.8;
+      const cloak = f.cloak > 0;
+      const protect = f.protectT > 0 && Math.sin(time * 30) > 0;
+      v.bodyMat.opacity = cloak ? 0.07 : 1;
+      v.glowMat.opacity = cloak ? 0.12 : protect ? 0.35 : 1;
+      v.glowMat.color.set(f.fury > 0 && Math.sin(time * 12) > 0 ? 0xff2a2a : fighterColor(f));
+      v.mark.visible = f.markT > 0 && f.markBy === this.viewer;
+      v.shield.visible = f.shield;
+      if (f.shield) v.shield.rotation.z = time * 25;
+      // Footsteps: every ~0.34 s while running on the ground.
+      const speed = Math.hypot(s.vx, s.vz);
+      if (s.grounded && speed > 3 && !cloak) {
+        v.stepT -= dt * (speed / 9);
+        if (v.stepT <= 0) {
+          v.stepT = 0.34;
+          this.onStep?.(s.x, s.y, s.z, f.id);
+        }
+      }
+    }
+
+    // ---- Projectiles ----
+    for (const k of [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard]) this.projMeshes[k]!.count = 0;
+    for (const p of sys.projectiles) {
+      if (!p.active) continue;
+      const im = this.projMeshes[p.kind]!;
+      if (im.count >= im.instanceMatrix.count) continue;
+      const x = p.px + (p.x - p.px) * alpha;
+      const y = p.py + (p.y - p.py) * alpha;
+      const z = p.pz + (p.z - p.pz) * alpha;
+      this.v.set(p.vx, p.vy, p.vz);
+      const sp = this.v.length();
+      if (p.kind === ProjKind.Bolt && sp > 0) this.q.setFromUnitVectors(this.up, this.v.multiplyScalar(1 / sp));
+      else if (p.kind === ProjKind.Saw) this.q.setFromAxisAngle(this.v.set(0, 1, 0), time * 30);
+      else this.q.setFromAxisAngle(this.v.set(0, 1, 0), time * 3);
+      const pulse = p.kind === ProjKind.Orb ? 1 + Math.sin(time * 20) * 0.15 : 1;
+      this.m.compose(this.s.set(x, y, z), this.q, this.v.set(pulse, pulse, pulse));
+      im.setMatrixAt(im.count++, this.m);
+    }
+    for (const k of [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard]) this.projMeshes[k]!.instanceMatrix.needsUpdate = true;
+
+    // ---- Tracers ----
+    let n = 0;
+    for (const t of this.tracers) {
+      if (t.life <= 0) continue;
+      t.life -= dt;
+      if (t.life <= 0) continue;
+      const k = t.life / t.max;
+      this.segment(this.tracerMesh, n++, t.ax, t.ay, t.az, t.bx, t.by, t.bz, t.width * (0.4 + 0.6 * k), this.col.copy(t.color).multiplyScalar(k * 1.6));
+    }
+    this.tracerMesh.count = n;
+    this.tracerMesh.instanceMatrix.needsUpdate = true;
+    if (this.tracerMesh.instanceColor) this.tracerMesh.instanceColor.needsUpdate = true;
+
+    // ---- Arc Lance lightning (rebuilt every frame with fresh jitter) ----
+    n = 0;
+    for (const f of sys.fighters) {
+      if (!f.beam || !f.alive) continue;
+      const own = f.id === this.viewer;
+      let ax = f.s.x + Math.cos(f.s.yaw) * (own ? 0.2 : 0.3);
+      let ay = f.s.y + f.s.height - (own ? 0.45 : 0.8);
+      let az = f.s.z - Math.sin(f.s.yaw) * (own ? 0.2 : 0.3);
+      n = this.bolt(n, ax, ay, az, f.beamX, f.beamY, f.beamZ, 0x8a9cff);
+      ax = f.beamX;
+      ay = f.beamY;
+      az = f.beamZ;
+      for (let c = 1; c < f.chainCount; c++) {
+        const o = sys.fighters[f.chain[c]!]!;
+        n = this.bolt(n, ax, ay, az, o.s.x, o.s.y + 1.1, o.s.z, 0xc8d0ff);
+        ax = o.s.x;
+        ay = o.s.y + 1.1;
+        az = o.s.z;
+      }
+    }
+    this.lightningMesh.count = n;
+    this.lightningMesh.instanceMatrix.needsUpdate = true;
+    if (this.lightningMesh.instanceColor) this.lightningMesh.instanceColor.needsUpdate = true;
+
+    // ---- Sparks ----
+    n = 0;
+    for (const p of this.sparks) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) continue;
+      p.vy -= 14 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      const k = p.life / p.max;
+      this.m.compose(this.s.set(p.x, p.y, p.z), this.q.identity(), this.v.setScalar(p.size * k + 0.01));
+      this.sparkMesh.setMatrixAt(n, this.m);
+      this.sparkMesh.setColorAt(n, this.col.copy(p.color).multiplyScalar(1.5 * k));
+      n++;
+    }
+    this.sparkMesh.count = n;
+    this.sparkMesh.instanceMatrix.needsUpdate = true;
+    if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+
+    // ---- Frag cubes: tumble, land on the floor they died on, shrink away over 2 s ----
+    n = 0;
+    for (const c of this.cubes) {
+      if (c.life <= 0) continue;
+      c.life -= dt;
+      if (c.life <= 0) continue;
+      c.vy -= 16 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      c.z += c.vz * dt;
+      if (c.y < c.floor + c.size * 0.5) {
+        c.y = c.floor + c.size * 0.5;
+        c.vy = Math.abs(c.vy) * 0.3;
+        c.vx *= 0.6;
+        c.vz *= 0.6;
+      }
+      const k = Math.min(1, c.life / 0.8);
+      this.q.setFromAxisAngle(this.v.set(0.6, 1, 0.3).normalize(), (2 - c.life) * 6 + c.size * 40);
+      this.m.compose(this.s.set(c.x, c.y, c.z), this.q, this.v.setScalar(c.size * k));
+      this.cubeMesh.setMatrixAt(n, this.m);
+      this.cubeMesh.setColorAt(n, this.col.copy(c.color).multiplyScalar(0.6 + 0.8 * k));
+      n++;
+    }
+    this.cubeMesh.count = n;
+    this.cubeMesh.instanceMatrix.needsUpdate = true;
+    if (this.cubeMesh.instanceColor) this.cubeMesh.instanceColor.needsUpdate = true;
+
+    // ---- Storms ----
+    for (let i = 0; i < sys.areas.length; i++) {
+      const a = sys.areas[i]!;
+      const m = this.storms[i]!;
+      m.visible = a.active;
+      if (!a.active) continue;
+      m.position.set(a.x, a.y, a.z);
+      m.scale.setScalar(a.radius * (0.9 + 0.1 * Math.sin(time * 40 + i)));
+      m.rotation.set(time * 3, time * 5, 0);
+    }
+
+    // ---- Lights decay ----
+    for (const l of this.lights) {
+      if (l.intensity <= 0) continue;
+      l.intensity = Math.max(0, l.intensity - (l.userData.decay as number) * dt * 14);
+    }
+  }
+
+  /** A jagged lightning bolt as 6 short segments between two points. */
+  private bolt(n: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, color: number): number {
+    const segs = 6;
+    const len = Math.hypot(bx - ax, by - ay, bz - az);
+    const j = Math.min(0.5, len * 0.06);
+    let px = ax;
+    let py = ay;
+    let pz = az;
+    for (let i = 1; i <= segs && n < MAX_LIGHTNING; i++) {
+      const t = i / segs;
+      const end = i === segs;
+      const x = ax + (bx - ax) * t + (end ? 0 : (this.rand() - 0.5) * j * 2);
+      const y = ay + (by - ay) * t + (end ? 0 : (this.rand() - 0.5) * j * 2);
+      const z = az + (bz - az) * t + (end ? 0 : (this.rand() - 0.5) * j * 2);
+      this.segment(this.lightningMesh, n++, px, py, pz, x, y, z, 0.05, this.col.set(color).multiplyScalar(1.8));
+      px = x;
+      py = y;
+      pz = z;
+    }
+    return n;
+  }
+
+  /** Write a thin box from a to b into an instanced mesh whose unit box spans z 0..1. */
+  private segment(im: THREE.InstancedMesh, i: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number, color: THREE.Color): void {
+    this.v.set(bx - ax, by - ay, bz - az);
+    const len = this.v.length();
+    if (len < 1e-4) {
+      this.m.makeScale(0, 0, 0);
+    } else {
+      this.q.setFromUnitVectors(this.up, this.v.multiplyScalar(1 / len));
+      this.m.compose(this.s.set(ax, ay, az), this.q, this.v.set(w, w, len));
+    }
+    im.setMatrixAt(i, this.m);
+    im.setColorAt(i, color);
+  }
+
+  dispose(): void {
+    this.root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry && mesh.geometry !== this.bodyGeo && mesh.geometry !== this.glowGeo) mesh.geometry.dispose();
+      const mat = mesh.material as THREE.Material | undefined;
+      mat?.dispose?.();
+    });
+    this.bodyGeo.dispose();
+    this.glowGeo.dispose();
+  }
+}

@@ -1,11 +1,13 @@
 /**
- * HYPERSPIRE entry point (Phase 2: generated maps).
+ * HYPERSPIRE entry point (Phase 3: combat core).
  *
- * Wires the fixed-step loop, input layer, the movement simulation, the renderer, HUD,
- * debug panel and performance overlay. The map is generated in a Web Worker from the
- * URL's seed (?seed=&mode=&theme=; the Daily Seed by default), or is the hand-built
- * MOVEMENT LAB with ?map=lab. Maps swap in place (G new seed, M seed screen). The
- * simulation (`GameSim`) touches only plain data; everything visual reads from it.
+ * Wires the fixed-step loop, input layer, the simulation (movement + combat + target
+ * drones), the renderer, combat visuals, audio, announcer, HUD, debug panel and
+ * performance overlay. The map is generated in a Web Worker from the URL's seed
+ * (?seed=&mode=&theme=; the Daily Seed by default), or is the hand-built MOVEMENT LAB
+ * with ?map=lab (movement sandbox, no combat). Maps swap in place (G new seed, M seed
+ * screen). The simulation (`GameSim`) touches only plain data; everything visual and
+ * audible reads from it and from its per-tick combat events.
  */
 import './style.css';
 import { config } from './core/config';
@@ -39,6 +41,18 @@ import type { LevelDef } from './world/level';
 import { dailySeed, normalizeSeed, randomSeed } from './core/seed';
 import { mapUrl, rememberSeed, SeedScreen, type MapChoice } from './ui/seedScreen';
 import type { MapActions } from './ui/debugPanel';
+import { combatTunables, PowerupId, WeaponId } from './game/combat/config';
+import { droneTunables } from './ai/drone';
+import { CombatEventType as E, EventFlag, ItemCode, type CombatEvent } from './game/combat/types';
+import type { CombatSystem } from './game/combat/combat';
+import { CombatView } from './render/combatView';
+import { ViewModel } from './render/viewModel';
+import { CombatHud } from './ui/combatHud';
+import { AudioEngine, audioTunables, type LoopHandle } from './audio/audio';
+import { Announcer, FOREMAN_POWERUPS } from './audio/announcer';
+import { navFromData } from './render/mapOverlays';
+import { bit } from './input/actions';
+import { WEAPON_INFO } from './game/combat/config';
 
 const app = document.getElementById('app')!;
 const platform = detectPlatform();
@@ -58,6 +72,15 @@ let levelView!: LevelView;
 let items: ItemsView | null = null;
 let overlays: DebugOverlays | null = null;
 let currentMap: GeneratedMap | null = null;
+let combatView: CombatView | null = null;
+const viewModel = new ViewModel();
+renderer.scene.add(renderer.camera);
+renderer.camera.add(viewModel.root);
+const audio = new AudioEngine(audioTunables, !platform.touchFirst);
+/** Counters for the smoke test and the perf report. */
+const combatStats = { shots: 0, hits: 0, frags: 0, deaths: 0, pickups: 0, events: 0 };
+let hitstopT = 0;
+let shake = 0;
 let spawnIndex = 0;
 let mapReady = false;
 const MODES: ModeId[] = ['duel', 'frenzy', 'team', 'gauntlet'];
@@ -123,6 +146,12 @@ function respawn(next = false): void {
   playback = null;
   sim.setNoclip(false);
   debugActions.noclip = false;
+  if (sim.combat) {
+    // Debug respawn (R): back to a spawn point with a fresh loadout, not scored.
+    const me = sim.combat.fighters[0]!;
+    sim.combat.respawn(me);
+    return;
+  }
   // Generated maps: R cycles through the spawn points.
   if (next && currentMap && currentMap.spawns.length) {
     spawnIndex = (spawnIndex + 1) % currentMap.spawns.length;
@@ -145,9 +174,10 @@ function simStep(dt: number): void {
     collector.sampleTick(dt, frame);
   }
   if (recorder.recording) recorder.record(frame);
-  if (!playback && wasPressed(frame, Action.WeaponWheel)) respawn();
+  if (!playback && !sim.combat && wasPressed(frame, Action.WeaponWheel)) respawn();
 
   sim.step(frame, dt);
+  processEvents();
   const p = sim.player;
   events |= p.events;
   if (p.events & MoveEvent.Land) landSpeed = Math.max(landSpeed, p.landSpeed);
@@ -156,6 +186,8 @@ function simStep(dt: number): void {
 
 // ---- UI ----------------------------------------------------------------------------
 const hud = new Hud(app);
+const combatHud = new CombatHud(app, (slot) => collector.selectWeapon(slot));
+const announcer = new Announcer(audio, (c) => combatHud.banner(c));
 const perf = new PerfOverlay(app, BUDGETS[platform.id]);
 const debugActions: DebugActions = {
   respawn: () => respawn(),
@@ -179,7 +211,12 @@ const mapActions: MapActions = {
   sightlines: false,
   onOverlay: () => overlays?.set(mapActions),
 };
-const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim.setNoclip(on), { actions: mapActions, gen: genTunables });
+const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim.setNoclip(on), { actions: mapActions, gen: genTunables }, {
+  combat: combatTunables,
+  drones: droneTunables,
+  audio: audioTunables,
+  restart: () => lastApply && applyLevel(...lastApply),
+});
 const seedScreen = new SeedScreen(app, () => choice, (c) => {
   seedScreen.toggle(false);
   void loadMap(c);
@@ -200,19 +237,49 @@ const loading = document.createElement('div');
 loading.className = 'loading';
 app.appendChild(loading);
 
+let lastApply: Parameters<typeof applyLevel> | null = null;
+
 function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette, map: GeneratedMap | null, label: string): void {
+  lastApply = [level, chunks, palette, map, label];
   if (levelView) {
     renderer.scene.remove(levelView.root);
     levelView.dispose();
   }
   if (items) renderer.scene.remove(items.root);
   if (overlays) renderer.scene.remove(overlays.root);
+  if (combatView) {
+    renderer.scene.remove(combatView.root);
+    combatView.dispose();
+    combatView = null;
+  }
+  stopAllLoops();
   playback = null;
-  sim = new GameSim(level, movementTunables, config.flyer);
+  // Generated maps run a match against target drones; the Movement Lab stays a sandbox.
+  const match = map
+    ? {
+        spawns: map.spawns,
+        items: map.items,
+        team: map.blueprint.mode === 'team',
+        combatTunables,
+        drones: droneTunables,
+        nav: navFromData(map),
+        goals: [...map.items.map((i) => i.node), ...map.spawns.map((s) => s.node)],
+        seed: map.seed,
+      }
+    : null;
+  sim = new GameSim(structuredClone(level), movementTunables, config.flyer, match);
+  if (sim.combat) {
+    combatView = new CombatView(sim.combat, 0);
+    combatView.onStep = (x, y, z) => audio.play('step', 0.35, 0.9 + ((x * 13) % 1) * 0.2, { x, y, z });
+    renderer.scene.add(combatView.root);
+  }
+  combatHud.setVisible(!!sim.combat);
+  hud.setCombat(!!sim.combat);
+  viewModel.root.visible = !!sim.combat;
   debugActions.noclip = false;
   levelView = new LevelView(level, chunks, movementTunables.gravity, palette);
   renderer.scene.add(levelView.root);
-  items = map ? new ItemsView(map) : null;
+  items = map ? new ItemsView(map, (slot) => WEAPON_INFO[slot === 1 ? WeaponId.Tally : slot]?.color ?? 0xffd23a) : null;
   overlays = map ? new DebugOverlays(map) : null;
   if (items) renderer.scene.add(items.root);
   if (overlays) {
@@ -224,6 +291,171 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
   currentMap = map;
   spawnIndex = 0;
   hud.setMap(label);
+  if (sim.combat) announcer.say(`The Foreman welcomes ${sim.fighters.length} contestants to ${map ? map.seed.replace(/-/g, ' ') : 'the arena'}.`);
+}
+
+// ---- Combat events -> visuals, HUD, announcer, audio, feel -------------------------
+function processEvents(): void {
+  const c = sim.combat;
+  if (!c) return;
+  const me = 0;
+  for (let i = 0; i < c.eventCount; i++) {
+    const e = c.events[i]!;
+    combatStats.events++;
+    combatView?.onEvent(e);
+    combatHud.onEvent(e, c, me);
+    announcer.onEvent(e, me);
+    eventAudio(e, c, me);
+    switch (e.type) {
+      case E.Shot:
+        if (e.a === me) {
+          combatStats.shots++;
+          const kickBy: Record<number, number> = { 1: 0.5, 2: 0.2, 3: 0.75, 4: 0.3, 5: 0.15, 6: 0.9 };
+          viewModel.kick(kickBy[e.weapon] ?? 0.2);
+          if (e.weapon === WeaponId.Doorbreaker || e.weapon === WeaponId.PrismRail) addShake(0.35);
+        }
+        break;
+      case E.Hit:
+        if (e.a === me && e.b !== me) combatStats.hits++;
+        if (e.b === me && e.a !== me && e.value > 0.5) addShake(Math.min(1, e.value / 40));
+        break;
+      case E.Frag:
+        if (e.a === me && e.b !== me) {
+          combatStats.frags++;
+          // Hitstop: power-weapon frags freeze the game for 30 ms.
+          if (e.flags & EventFlag.Power) hitstopT = 0.03;
+        }
+        if (e.b === me) combatStats.deaths++;
+        break;
+      case E.Overload:
+      case E.Split:
+        addShake(nearMe(e, 14) ? 0.6 : 0);
+        break;
+      case E.ShotgunJump:
+      case E.FloorLaunch:
+        if (e.a === me) addShake(0.4);
+        break;
+      case E.Pickup:
+        if (e.a === me) {
+          combatStats.pickups++;
+          if (e.value === ItemCode.Powerup) announcer.say(FOREMAN_POWERUPS[e.flags] ?? '');
+        }
+        break;
+    }
+  }
+}
+
+function addShake(a: number): void {
+  shake = Math.min(1, shake + a);
+}
+
+function nearMe(e: CombatEvent, r: number): boolean {
+  const p = sim.player;
+  return Math.hypot(e.x - p.x, e.y - p.y, e.z - p.z) < r;
+}
+
+const PICKUP_SOUNDS: Record<number, string> = { [ItemCode.Weapon]: 'weapon', [ItemCode.Health]: 'health', [ItemCode.Mega]: 'mega', [ItemCode.Armor]: 'armor', [ItemCode.Ammo]: 'ammo', [ItemCode.Powerup]: 'powerup' };
+
+function eventAudio(e: CombatEvent, c: CombatSystem, me: number): void {
+  if (!audio.running) return;
+  const at = { x: e.x, y: e.y, z: e.z };
+  const own = e.a === me;
+  const pos = own ? undefined : at;
+  switch (e.type) {
+    case E.Shot: {
+      const w = e.weapon;
+      const name =
+        w === WeaponId.Gauntlet ? (e.value ? 'gauntletCharged' : 'gauntlet')
+        : w === WeaponId.Tally ? (e.value ? 'tallyBurst' : 'tally')
+        : w === WeaponId.Doorbreaker ? (e.value ? 'slug' : 'shotgun')
+        : w === WeaponId.Buzzhound ? 'saw'
+        : w === WeaponId.ArcLance ? (e.value ? 'arcOrb' : '')
+        : e.value === -1 ? 'shard' : 'rail';
+      if (name) audio.play(name, own ? 0.7 : 1, 1, pos);
+      break;
+    }
+    case E.Impact:
+      if (e.weapon === WeaponId.ArcLance && e.value === 2) audio.play('arcBoom', 1, 1, at);
+      else audio.play('impact', 0.4, 0.8 + (e.weapon % 3) * 0.15, at);
+      break;
+    case E.Bounce:
+      audio.play('sawBounce', 0.6, 1 + e.value * 0.06, at);
+      break;
+    case E.Hit:
+      if (own && e.b !== me) audio.play(e.flags & EventFlag.Head ? 'hitHead' : 'hit', 0.7);
+      else if (e.b === me && e.a !== me) audio.play('hurt', 0.6);
+      break;
+    case E.Frag:
+      if (own && e.b !== me) audio.play('fragMarker', 0.9);
+      if (e.b === me) audio.play('death', 0.8);
+      audio.play('shatter', 0.8, 1, at);
+      break;
+    case E.Pickup:
+      audio.play(PICKUP_SOUNDS[e.value] ?? 'ammo', own ? 0.7 : 0.3, 1, pos);
+      break;
+    case E.Respawn:
+      audio.play('respawn', own ? 0.5 : 0.4, 1, pos);
+      break;
+    case E.Parry:
+      audio.play('parry', 0.9, 1, pos);
+      break;
+    case E.Split:
+      audio.play('split', 1, 1, at);
+      break;
+    case E.Overload:
+      audio.play('overload', 1, 1, at);
+      break;
+    case E.Block:
+    case E.ShieldBreak:
+      audio.play('block', 0.8, 1, at);
+      break;
+    case E.Dry:
+      if (own) audio.play('dry', 0.6);
+      break;
+    case E.Switch:
+      if (own) audio.play('switch', 0.5);
+      break;
+    case E.ShotgunJump:
+    case E.FloorLaunch:
+      audio.play('floorLaunch', own ? 0.7 : 0.9, 1, pos);
+      break;
+  }
+  void c;
+}
+
+// Looping sounds: Arc Lance beams and Buzzhound shields, one per fighter.
+const beamLoops = new Map<number, LoopHandle | null>();
+const shieldLoops = new Map<number, LoopHandle | null>();
+let railChargeWas = -1;
+
+function updateLoops(): void {
+  const c = sim.combat;
+  if (!c || !audio.running) return;
+  for (const f of c.fighters) {
+    const pos = f.id === 0 ? undefined : { x: f.s.x, y: f.s.y + 1.2, z: f.s.z };
+    for (const [map, on, name] of [
+      [beamLoops, f.beam && f.alive, 'arcLoop'],
+      [shieldLoops, f.shield && f.alive, 'shieldLoop'],
+    ] as const) {
+      const h = map.get(f.id) ?? null;
+      if (on && !h) map.set(f.id, audio.loop(name, f.id === 0 ? 0.5 : 0.8, pos));
+      else if (!on && h) {
+        audio.stopLoop(h);
+        map.set(f.id, null);
+      } else if (on && h && pos) audio.moveLoop(h, pos.x, pos.y, pos.z);
+    }
+  }
+  const me = c.fighters[0]!;
+  const railCharging = me.alive && me.weapon === WeaponId.PrismRail && me.charge >= 0;
+  if (railCharging && railChargeWas < 0) audio.play('railCharge', 0.6);
+  railChargeWas = railCharging ? me.charge : -1;
+}
+
+function stopAllLoops(): void {
+  for (const m of [beamLoops, shieldLoops]) {
+    for (const h of m.values()) audio.stopLoop(h);
+    m.clear();
+  }
 }
 
 let loadSeq = 0;
@@ -278,10 +510,12 @@ window.addEventListener('keydown', (e) => {
   } else if (e.code === 'KeyM') {
     e.preventDefault();
     seedScreen.toggle();
-  } else if (e.code === 'Digit7' || e.code === 'Digit8' || e.code === 'Digit9') {
-    const k = e.code === 'Digit7' ? 'nav' : e.code === 'Digit8' ? 'heatmap' : 'sightlines';
+  } else if (e.code === 'F6' || e.code === 'F7' || e.code === 'F8') {
+    e.preventDefault();
+    const k = e.code === 'F6' ? 'nav' : e.code === 'F7' ? 'heatmap' : 'sightlines';
     mapActions[k] = !mapActions[k];
     overlays?.set(mapActions);
+    if (items) items.spawnRoot.visible = mapActions.nav;
   } else if (e.code === 'KeyN') {
     debugActions.noclip = !debugActions.noclip;
     sim.setNoclip(debugActions.noclip);
@@ -302,6 +536,17 @@ let dip = 0;
 let dipVel = 0;
 let fovKick = 0;
 let viewHeld = 0;
+let lastAlpha = 0;
+
+/** The local player's movement sounds (flat, not positional). */
+function moveSounds(ev: number, land: number): void {
+  if (!audio.running || !sim.combat) return;
+  if (ev & (MoveEvent.Jump | MoveEvent.DoubleJump)) audio.play('jump', 0.6, ev & MoveEvent.DoubleJump ? 1.3 : 1);
+  if (ev & (MoveEvent.Dodge | MoveEvent.WallDodge)) audio.play('dodge', 0.6);
+  if (ev & MoveEvent.Land && land > 6) audio.play('land', Math.min(1, land / 20));
+  if (ev & MoveEvent.Pad) audio.play('pad', 0.7);
+  if (ev & (MoveEvent.Teleport | MoveEvent.BlinkTeleport)) audio.play('teleport', 0.6);
+}
 let viewToggled = false;
 
 function lerp(a: number, b: number, t: number): number {
@@ -335,7 +580,13 @@ const driver = new FrameDriver((frameDt, now) => {
   }
 
   driver.renderCapFps = config.render.renderCapFps;
-  const r = loop.advance(frameDt, simStep);
+  // Hitstop: hold the simulation for a few frames (render keeps going).
+  let r: { steps: number; alpha: number };
+  if (hitstopT > 0) {
+    hitstopT -= frameDt;
+    r = { steps: 0, alpha: lastAlpha };
+  } else r = loop.advance(frameDt, simStep);
+  lastAlpha = r.alpha;
   const p = sim.player;
   const a = r.alpha;
   const t = movementTunables;
@@ -351,6 +602,7 @@ const driver = new FrameDriver((frameDt, now) => {
   }
   stepOffset *= Math.exp(-14 * frameDt);
   if (landSpeed > 0 && motion && rc.landingDip) dipVel -= Math.min(landSpeed, 22) * 0.025;
+  const landSpeedFrame = landSpeed;
   landSpeed = 0;
   // Critically damped spring back to zero.
   const k = 160;
@@ -360,6 +612,7 @@ const driver = new FrameDriver((frameDt, now) => {
   const hSpeed = Math.hypot(p.vx, p.vz);
   const kickTarget = motion ? Math.min(1, Math.max(0, (hSpeed - 9.5) / (rc.fovKickFullSpeed - 9.5))) * rc.fovKickMax : 0;
   fovKick = lerp(fovKick, kickTarget, 1 - Math.exp(-6 * frameDt));
+  moveSounds(events, landSpeedFrame);
   events = 0;
 
   // Interpolated pose plus look input not yet consumed by a tick (no added latency).
@@ -379,13 +632,36 @@ const driver = new FrameDriver((frameDt, now) => {
     pose.pitch = p.pitch + (playback ? 0 : pending.pitch);
     pose.fovKick = fovKick;
   }
+  // Death cam: rise slowly over the spot where you were fragged.
+  const meF = sim.me;
+  if (meF && !meF.alive && !sim.noclip) {
+    pose.y += Math.min(2.5, meF.deadT * 2);
+    pose.pitch = Math.max(-0.9, pose.pitch - Math.min(0.5, meF.deadT * 0.4));
+  }
+  // Screen shake: decays fast; scaled by the comfort slider, off in Reduced Motion.
+  shake *= Math.exp(-9 * frameDt);
+  const shakeAmt = motion ? shake * rc.screenShake : 0;
+  if (shakeAmt > 0.001) {
+    pose.yaw += (Math.random() - 0.5) * shakeAmt * 0.035;
+    pose.pitch += (Math.random() - 0.5) * shakeAmt * 0.035;
+    pose.y += (Math.random() - 0.5) * shakeAmt * 0.05;
+  }
   pose.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pose.pitch));
   eyePos.set(pose.x, pose.y, pose.z);
   const anchor = sim.noclip ? -1 : sim.controller.harpoonTarget(p);
   levelView.update(p, eyePos, now / 1000, anchor);
   items?.update(now / 1000);
+  const c = sim.combat;
+  if (c && items) for (let i = 0; i < c.items.length; i++) items.setAvailable(i, c.items[i]!.respawnT <= 0);
+  combatView?.update(a, now / 1000, frameDt);
+  if (meF) viewModel.update(meF, frameDt, now / 1000, rc.reducedMotion);
+  viewModel.root.visible = !!meF && meF.alive && !sim.noclip;
+  audio.listener(pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
+  updateLoops();
+  announcer.update(now / 1000);
   renderer.render(pose);
 
+  if (c && meF) combatHud.update(c, meF, frameDt, (collector.heldActions() & bit(Action.Scores)) !== 0);
   const device = collector.lastDevice;
   if (device === 'touch') touch.setVisible(true);
   hud.updateDevice(device, collector.getBindings());
@@ -464,6 +740,15 @@ Object.assign(window, {
       return { seed: m.seed, mode: m.blueprint.mode, theme: m.blueprint.theme, hash: m.hash, attempt: m.attempt, stats: m.stats, items: m.items.length, spawns: m.spawns.length, ...genTimes };
     },
     loadMap: (c: MapChoice) => loadMap(c),
+    get combat() {
+      const c = sim.combat;
+      if (!c) return null;
+      return {
+        fighters: c.fighters.map((f) => ({ name: f.name, alive: f.alive, health: f.s.health, armor: f.armor, frags: f.frags, deaths: f.deaths, weapon: f.weapon, owned: f.owned, x: f.s.x, y: f.s.y, z: f.s.z })),
+        stats: { ...combatStats },
+      };
+    },
+    selectWeapon: (slot: number) => collector.selectWeapon(slot),
     startRecording,
     stopRecording,
     playReplay,

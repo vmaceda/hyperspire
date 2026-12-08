@@ -33,9 +33,15 @@ export function navFromData(map: GeneratedMap): NavGraph {
 
 export class ItemsView {
   readonly root = new THREE.Group();
+  /** Spawn markers (debug only: shown with the nav overlay). */
+  readonly spawnRoot = new THREE.Group();
   private readonly spinners: THREE.Object3D[] = [];
+  /** One pickup mesh per map item, in map.items order (matches CombatSystem.items). */
+  readonly itemMeshes: THREE.Object3D[] = [];
 
-  constructor(map: GeneratedMap) {
+  constructor(map: GeneratedMap, weaponColor?: (slot: number) => number) {
+    this.root.add(this.spawnRoot);
+    this.spawnRoot.visible = false;
     const geos: Record<ItemKind, THREE.BufferGeometry> = {
       weapon: new THREE.BoxGeometry(1.1, 0.3, 0.3),
       powerup: new THREE.IcosahedronGeometry(0.45),
@@ -47,11 +53,21 @@ export class ItemsView {
     const mats = new Map<ItemKind, THREE.MeshStandardMaterial>();
     const base = new THREE.CylinderGeometry(0.75, 0.85, 0.08, 20);
     const baseMat = new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.6 });
+    const weaponMats = new Map<number, THREE.MeshStandardMaterial>();
     for (const it of map.items) {
       let mat = mats.get(it.kind);
       if (!mat) {
         mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: ITEM_COLORS[it.kind], emissiveIntensity: 1.6 });
         mats.set(it.kind, mat);
+      }
+      if (it.kind === 'weapon' && weaponColor) {
+        const c = weaponColor(it.slot);
+        let wm = weaponMats.get(c);
+        if (!wm) {
+          wm = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: c, emissiveIntensity: 1.8 });
+          weaponMats.set(c, wm);
+        }
+        mat = wm;
       }
       const m = new THREE.Mesh(geos[it.kind], mat);
       m.position.set(it.pos[0], it.pos[1] + 0.9, it.pos[2]);
@@ -60,6 +76,7 @@ export class ItemsView {
       pedestal.position.set(it.pos[0], it.pos[1] + 0.04, it.pos[2]);
       this.root.add(m, pedestal);
       this.spinners.push(m);
+      this.itemMeshes.push(m);
     }
     // Spawn markers: a floor ring and an arrow along the spawn's facing.
     const ringGeo = new THREE.RingGeometry(0.5, 0.62, 24);
@@ -77,7 +94,7 @@ export class ItemsView {
       arrow.position.z = -0.7;
       holder.position.set(s.pos[0], s.pos[1] + 0.05, s.pos[2]);
       holder.rotation.y = s.yaw;
-      this.root.add(ring, holder);
+      this.spawnRoot.add(ring, holder);
     }
     // Landmark crown: a glowing beacon high above the spire.
     const crown = new THREE.Mesh(new THREE.OctahedronGeometry(2.4), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -85,6 +102,12 @@ export class ItemsView {
     crown.userData.crown = true;
     this.root.add(crown);
     this.spinners.push(crown);
+  }
+
+  /** Show or hide a pickup (hidden while it is respawning). */
+  setAvailable(i: number, on: boolean): void {
+    const m = this.itemMeshes[i];
+    if (m) m.visible = on;
   }
 
   update(time: number): void {

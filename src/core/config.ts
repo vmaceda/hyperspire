@@ -67,6 +67,8 @@ export interface RenderTunables {
   fovKickFullSpeed: number;
   /** Small camera dip on landing. */
   landingDip: boolean;
+  /** Screen shake amount, 0 (off) to 1 (full). Reduced Motion also turns it off. */
+  screenShake: number;
 }
 
 export const config = {
@@ -109,6 +111,7 @@ export const config = {
     fovKickMax: 6,
     fovKickFullSpeed: 20,
     landingDip: true,
+    screenShake: 1,
   } as RenderTunables,
 };
 

@@ -64,12 +64,14 @@ export interface InputFrame {
    */
   dodgeX: number;
   dodgeY: number;
+  /** Weapon slot picked directly this tick (number keys, wheel, HUD tap); 0 = none. */
+  weapon: number;
   /** The device that produced the most recent input. */
   device: DeviceKind;
 }
 
 export function emptyFrame(): InputFrame {
-  return { moveX: 0, moveY: 0, lookYaw: 0, lookPitch: 0, held: 0, pressed: 0, released: 0, dodgeX: 0, dodgeY: 0, device: 'kbm' };
+  return { moveX: 0, moveY: 0, lookYaw: 0, lookPitch: 0, held: 0, pressed: 0, released: 0, dodgeX: 0, dodgeY: 0, weapon: 0, device: 'kbm' };
 }
 
 export function copyFrame(src: InputFrame, dst: InputFrame): InputFrame {
@@ -82,6 +84,7 @@ export function copyFrame(src: InputFrame, dst: InputFrame): InputFrame {
   dst.released = src.released;
   dst.dodgeX = src.dodgeX;
   dst.dodgeY = src.dodgeY;
+  dst.weapon = src.weapon ?? 0;
   dst.device = src.device;
   return dst;
 }

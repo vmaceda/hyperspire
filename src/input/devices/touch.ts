@@ -25,6 +25,7 @@ export const TOUCH_BUTTONS: TouchButtonSpec[] = [
   { action: Action.AltFire, label: 'ALT', right: 220, bottom: 110, size: 60 },
   { action: Action.Dodge, label: 'DODGE', right: 36, bottom: 160, size: 60 },
   { action: Action.Blink, label: 'BLINK', right: 216, bottom: 196, size: 56 },
+  { action: Action.NextWeapon, label: 'WPN', right: 300, bottom: 40, size: 54 },
 ];
 
 export class TouchDevice {

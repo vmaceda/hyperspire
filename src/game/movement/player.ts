@@ -120,6 +120,9 @@ export interface PlayerState {
   landSpeed: number;
   stepUp: number;
   lastDamage: number;
+  /** Extra mid-air jumps left (Jet Boots), refilled to airJumpsMax on landing. */
+  airJumps: number;
+  airJumpsMax: number;
   /** True if the last step moved the player discontinuously (no interpolation). */
   teleported: boolean;
 }
@@ -186,6 +189,8 @@ export function makePlayerState(level: LevelDef, t: MovementTunables): PlayerSta
     landSpeed: 0,
     stepUp: 0,
     lastDamage: 0,
+    airJumps: 0,
+    airJumpsMax: 0,
     teleported: false,
   };
 }
@@ -205,11 +210,37 @@ export class PlayerController {
   private beltX = 0;
   private beltZ = 0;
 
+  /**
+   * When set, environmental damage (falls, molten zones) and falling out of the map are
+   * handed to the combat layer instead of being applied here. Without it (Movement Lab,
+   * tests) the controller manages health and respawns on its own, as in Phase 1.
+   */
+  onDamage: ((s: PlayerState, dmg: number) => void) | null = null;
+  onFellOut: ((s: PlayerState) => void) | null = null;
+  /** Phase 1 sandbox binding: Fire drives the Magnet Harpoon. Off once weapons exist. */
+  harpoonOnFire = true;
+
   constructor(
     readonly world: CollisionWorld,
     readonly level: LevelDef,
     public t: MovementTunables,
   ) {}
+
+  /**
+   * Add a velocity impulse from combat (knockback, shotgun jump, punch launch). An
+   * upward impulse unglues the player from the ground so friction does not eat it.
+   */
+  impulse(s: PlayerState, ix: number, iy: number, iz: number): void {
+    if (s.mantling) s.mantling = false;
+    s.vx += ix;
+    s.vy += iy;
+    s.vz += iz;
+    if (s.grounded && s.vy > 0.5) {
+      s.grounded = false;
+      s.coyote = false;
+      if (s.sliding) this.endSlide(s);
+    }
+  }
 
   // =====================================================================================
   step(s: PlayerState, f: InputFrame, dt: number): void {
@@ -300,6 +331,12 @@ export class PlayerController {
     } else if (wasPressed(f, Action.Jump) && !s.grounded && !s.doubleJumpUsed && !s.harpoon) {
       s.vy = Math.max(s.vy, jumpVelocity(t) * t.doubleJumpStrength);
       s.doubleJumpUsed = true;
+      s.jumpBufferT = 0;
+      s.events |= MoveEvent.DoubleJump;
+    } else if (wasPressed(f, Action.Jump) && !s.grounded && s.airJumps > 0 && !s.harpoon) {
+      // Jet Boots: extra mid-air jumps after the double jump.
+      s.vy = Math.max(s.vy, jumpVelocity(t) * t.doubleJumpStrength);
+      s.airJumps--;
       s.jumpBufferT = 0;
       s.events |= MoveEvent.DoubleJump;
     }
@@ -685,6 +722,7 @@ export class PlayerController {
       s.coyote = true;
       s.doubleJumpUsed = false;
       s.wallDodgeUsed = false;
+      s.airJumps = s.airJumpsMax;
       s.peakY = s.y;
       // Remove velocity into the ground (keeps downhill velocity on slopes).
       const vn = s.vx * gx + s.vy * gy + s.vz * gz;
@@ -736,6 +774,10 @@ export class PlayerController {
 
   private damage(s: PlayerState, dmg: number): void {
     if (dmg <= 0) return;
+    if (this.onDamage) {
+      this.onDamage(s, dmg);
+      return;
+    }
     s.health -= dmg;
     s.lastDamage = dmg;
     s.events |= MoveEvent.Damage;
@@ -835,6 +877,7 @@ export class PlayerController {
       s.coyote = true;
       s.doubleJumpUsed = false;
       s.wallDodgeUsed = false;
+      s.airJumps = s.airJumpsMax;
       s.peakY = s.y;
       const dx = s.mtx - s.mfx;
       const dz = s.mtz - s.mfz;
@@ -850,8 +893,9 @@ export class PlayerController {
 
   private updateHarpoon(s: PlayerState, f: InputFrame, dt: number): void {
     const t = this.t;
-    const held = isHeld(f, Action.Fire);
+    const held = this.harpoonOnFire && isHeld(f, Action.Fire);
     if (!s.harpoon) {
+      if (!this.harpoonOnFire) return;
       if (wasPressed(f, Action.Fire)) this.attachHarpoon(s);
       return;
     }
@@ -952,6 +996,7 @@ export class PlayerController {
 
   /** The anchor the harpoon would attach to right now (for the crosshair hint), or -1. */
   harpoonTarget(s: PlayerState): number {
+    if (!this.harpoonOnFire) return -1;
     const t = this.t;
     const ex = s.x;
     const ey = s.y + s.height - 0.18;
@@ -1141,6 +1186,9 @@ export class PlayerController {
       }
     }
 
-    if (s.y < L.killY) this.respawn(s);
+    if (s.y < L.killY) {
+      if (this.onFellOut) this.onFellOut(s);
+      else this.respawn(s);
+    }
   }
 }

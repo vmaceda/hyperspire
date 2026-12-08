@@ -32,13 +32,15 @@ export class Hud {
   private readonly pipsEl: HTMLDivElement;
   private readonly replayEl: HTMLDivElement;
   private device: DeviceKind | null = null;
+  private readonly root: HTMLDivElement;
+  private combat = false;
   private readonly last: Record<string, string> = {};
 
   constructor(parent: HTMLElement) {
     const root = document.createElement('div');
     root.className = 'hud';
     root.innerHTML = `
-      <div class="hud-brand">HYPERSPIRE <span>Phase 2 generated arenas</span></div>
+      <div class="hud-brand">HYPERSPIRE <span>Phase 3 combat core</span></div>
       <div class="hud-seed"></div>
       <div class="hud-crosshair"></div>
       <div class="hud-hints"></div>
@@ -51,6 +53,7 @@ export class Hud {
         <div class="hud-health"><div class="bar"></div><span></span></div>
       </div>`;
     parent.appendChild(root);
+    this.root = root;
     const q = <T extends HTMLElement>(sel: string): T => root.querySelector(sel) as T;
     this.mapEl = q('.hud-seed');
     this.hintsEl = q('.hud-hints');
@@ -62,6 +65,13 @@ export class Hud {
     this.healthEl = q('.hud-health span');
     this.healthBar = q('.hud-health .bar');
     this.replayEl = q('.hud-replay');
+  }
+
+  /** Combat layout: hides the sandbox crosshair and health (the combat HUD has its own). */
+  setCombat(on: boolean): void {
+    this.combat = on;
+    this.root.classList.toggle('combat', on);
+    this.device = null; // rebuild hints
   }
 
   setMap(name: string): void {
@@ -114,11 +124,23 @@ export class Hud {
       ['Slide / crouch', glyphFor(Action.Crouch, device, b)],
       ['Dodge', device === 'kbm' ? `${glyphFor(Action.Dodge, device, b)} or double-tap` : glyphFor(Action.Dodge, device, b)],
       ['Mantle', 'Forward + jump at a ledge'],
-      ['Harpoon (hold)', glyphFor(Action.Fire, device, b)],
-      ['Blink Disc', glyphFor(Action.Blink, device, b)],
     ];
-    if (device === 'kbm') rows.push(['Respawn (next spawn)', 'R'], ['New seed / seed screen', 'G / M'], ['Overlays: nav, heat, sight', '7 / 8 / 9'], ['Debug / perf', 'F1 / F3'], ['Noclip', 'N'], ['Hide help', 'H']);
-    if (device === 'gamepad') rows.push(['Respawn', 'Y'], ['Perf overlay', 'Hold View 2 s']);
+    if (this.combat) {
+      rows.push(
+        ['Fire / alt fire', `${glyphFor(Action.Fire, device, b)} / ${glyphFor(Action.AltFire, device, b)}`],
+        ['Weapons', device === 'kbm' ? '1-6 or wheel' : device === 'gamepad' ? 'RB next · Y last' : 'WPN or tap a slot'],
+        ['Quick punch', glyphFor(Action.Melee, device, b)],
+        ['Blink Disc', glyphFor(Action.Blink, device, b)],
+        ['Scores', glyphFor(Action.Scores, device, b)],
+      );
+    } else {
+      rows.push(['Harpoon (hold)', glyphFor(Action.Fire, device, b)], ['Blink Disc', glyphFor(Action.Blink, device, b)]);
+    }
+    if (device === 'kbm') rows.push(['Respawn', 'R'], ['New seed / seed screen', 'G / M'], ['Overlays: nav, heat, sight', 'F6 / F7 / F8'], ['Debug / perf', 'F1 / F3'], ['Noclip', 'N'], ['Hide help', 'H']);
+    if (device === 'gamepad') {
+      if (!this.combat) rows.push(['Respawn', 'Y']);
+      rows.push(['Perf overlay', 'Hold View 2 s']);
+    }
     this.hintsEl.innerHTML = rows.map(([a, g]) => `<div><b>${g}</b> ${a}</div>`).join('');
     this.hintsEl.dataset.device = device;
   }
