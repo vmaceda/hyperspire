@@ -262,8 +262,9 @@ export class CombatSystem {
     if (this.dropT > 0) this.dropT = Math.max(0, this.dropT - dt);
     for (const it of this.items) {
       if (it.temp) {
-        // Temporary drops never respawn; they expire after `life` seconds.
+        // Temporary drops expire after `life` seconds; respawning ones (crates) count back.
         if (it.respawnT === 0 && (it.life = (it.life ?? 0) - dt) <= 0) it.respawnT = Infinity;
+        else if (it.respawnT > 0 && it.respawnT !== Infinity) it.respawnT = Math.max(0, it.respawnT - dt);
         continue;
       }
       if (it.respawnT > 0) it.respawnT = Math.max(0, it.respawnT - dt);
@@ -430,7 +431,7 @@ export class CombatSystem {
       if (w?.active && w.kind === ProjKind.Warhead) explodeWarhead(this, w);
       victim.warhead = -1;
     }
-    let f = flags & (EventFlag.Head | EventFlag.Telefrag | EventFlag.Env);
+    let f = flags & (EventFlag.Head | EventFlag.Telefrag | EventFlag.Env | EventFlag.Power);
     const k = killer >= 0 ? this.fighters[killer]! : null;
     let multi = 0;
     if (!k || k === victim) {
@@ -534,7 +535,7 @@ export class CombatSystem {
       const dy = f.s.y - it.y;
       if (dx * dx + dz * dz > r2 || dy < -0.6 || dy > 1.6) continue;
       if (this.take(f, it)) {
-        if (it.temp) it.respawnT = Infinity;
+        if (it.temp) it.respawnT = it.respawn ?? Infinity;
         this.emit(E.Pickup, f.id, -1, i, it.code, it.sub, it.x, it.y, it.z);
       }
     }
@@ -544,7 +545,7 @@ export class CombatSystem {
   takeItem(f: Fighter, i: number): boolean {
     const it = this.items[i];
     if (!it || it.respawnT > 0 || !this.take(f, it)) return false;
-    if (it.temp) it.respawnT = Infinity;
+    if (it.temp) it.respawnT = it.respawn ?? Infinity;
     this.emit(E.Pickup, f.id, -1, i, it.code, it.sub, it.x, it.y, it.z);
     return true;
   }

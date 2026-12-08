@@ -368,6 +368,9 @@ export interface ItemState {
   /** Temporary item (Spectacle drop): it vanishes when taken or when `life` runs out. */
   temp?: boolean;
   life?: number;
+  /** Temp items with this set (Chaos Crates) come back after `respawn` seconds instead
+   *  of vanishing when taken. */
+  respawn?: number;
   /** Home position (items pulled by a Gravity Knot drift back after it closes). */
   hx?: number;
   hy?: number;

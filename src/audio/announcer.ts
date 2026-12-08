@@ -42,6 +42,22 @@ export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
     }
     return [];
   }
+  if (e.type === CombatEventType.Super) {
+    // value 0 dropped, 1 picked up (a = holder), 2 launched.
+    if (e.value === 0) return [{ text: 'LAST LIGHT', voice: 'callout', priority: 5 }, { text: 'The Foreman has lit the Last Light. Middle of the map.', voice: 'foreman', priority: 0 }];
+    if (e.value === 1) return [{ text: e.a === viewer ? 'You carry the Last Light. Make it count.' : 'A contestant holds the Last Light. Find cover.', voice: 'foreman', priority: 0 }];
+    if (e.value === 2 && e.a !== viewer) return [{ text: 'INCOMING', voice: 'callout', priority: 4 }];
+    return [];
+  }
+  if (e.type === CombatEventType.Mod) {
+    return e.a === viewer ? [{ text: `OVERCLOCK: ${OVERCLOCK_CALLS[e.value] ?? ''}`, voice: 'callout', priority: 2 }] : [];
+  }
+  if (e.type === CombatEventType.Beat) {
+    // Drop Cannon blast on the beat (flags 1), during a music drop (flags 2).
+    if (e.a !== viewer) return [];
+    if (e.flags & 2) return [{ text: 'DROP THE BASS', voice: 'callout', priority: 2 }];
+    return [];
+  }
   if (e.type !== CombatEventType.Frag) return [];
   const out: Callout[] = [];
   const mine = e.a === viewer && !(e.flags & EventFlag.Suicide);
@@ -53,6 +69,8 @@ export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
     const streak = e.x2;
     if (STREAKS[streak]) out.push({ text: STREAKS[streak]!, voice: 'callout', priority: 3 });
     if (e.flags & EventFlag.Air) out.push({ text: 'AIR MAIL', voice: 'callout', priority: 2 });
+    // Drop Cannon frag inside the beat window.
+    if (e.weapon === 12 && e.flags & EventFlag.Power) out.push({ text: 'ON THE ONE', voice: 'callout', priority: 2 });
   }
   if (e.flags & EventFlag.First) out.push({ text: 'OPENING ACT', voice: 'callout', priority: 1 });
   if (e.b === viewer && e.flags & EventFlag.Suicide && e.flags & EventFlag.Env) {
@@ -60,6 +78,8 @@ export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
   }
   return out.sort((a, b) => b.priority - a.priority);
 }
+
+const OVERCLOCK_CALLS = ['RICOCHET', 'SPLIT SHOT', 'VAMPIRIC', 'FREEZE', 'GIANT', 'HOMING', 'CHAIN REACTION', 'RUBBER'];
 
 const FOREMAN_FALLS = [
   'The Foreman notes that the floor was optional.',

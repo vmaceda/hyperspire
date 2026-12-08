@@ -299,6 +299,12 @@ export class BotBrain {
     if (ev & (MoveEvent.Jump | MoveEvent.DoubleJump)) this.stats.jumps++;
     if (ev & MoveEvent.Teleport) this.stats.teleports++;
 
+    // Flying a Last Light: steer the warhead at the nearest enemy, detonate close in.
+    if (f.warhead >= 0) {
+      this.pilot(sys, out, dt);
+      return;
+    }
+
     if ((sys.tick + f.id * 2) % DECIDE_EVERY === 0) this.decide(sys);
     this.sigCd = Math.max(0, this.sigCd - dt);
     this.shieldT = Math.max(0, this.shieldT - dt);
@@ -668,6 +674,45 @@ export class BotBrain {
     out.lookPitch = Math.max(-maxTurn, Math.min(maxTurn, dp * (aimed ? k : Math.min(1, k * 2))));
   }
 
+  /**
+   * Warhead piloting. The warhead turns by the look input, so the bot feeds the heading
+   * error to the nearest living enemy (capped at its turn rate) and fires (detonates)
+   * inside half the blast radius, or when about to hit a wall short of the target.
+   */
+  private pilot(sys: CombatSystem, out: InputFrame, dt: number): void {
+    const p = sys.projectiles[this.f.warhead];
+    if (!p || !p.active) return;
+    let best: Fighter | null = null;
+    let bd = Infinity;
+    for (const o of sys.fighters) {
+      if (!o.alive || !sys.enemies(this.f, o)) continue;
+      const d = Math.hypot(o.s.x - p.x, o.s.y + 1 - p.y, o.s.z - p.z);
+      if (d < bd) {
+        bd = d;
+        best = o;
+      }
+    }
+    const sp = Math.hypot(p.vx, p.vy, p.vz) || 1;
+    const R = sys.t.lastLight.radius;
+    const wall = sys.traceWorld(p.x, p.y, p.z, p.vx / sp, p.vy / sp, p.vz / sp, 3);
+    if ((best && bd < R * 0.45) || (wall < 3 && (!best || bd < R))) {
+      out.pressed = out.held = bit(Action.Fire);
+      return;
+    }
+    if (!best) return;
+    const yaw = Math.atan2(-p.vx, -p.vz);
+    const pitch = Math.asin(Math.max(-1, Math.min(1, p.vy / sp)));
+    const tx = best.s.x - p.x;
+    const ty = best.s.y + 1 - p.y;
+    const tz = best.s.z - p.z;
+    let dy = Math.atan2(-tx, -tz) - yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    const dp = Math.atan2(ty, Math.hypot(tx, tz)) - pitch;
+    const max = this.p.turnRate * DEG * dt * 0.5;
+    out.lookYaw = Math.max(-max, Math.min(max, dy));
+    out.lookPitch = Math.max(-max, Math.min(max, dp));
+  }
+
   private vexJump = false;
   private aimPoint = { x: 0, y: 0, z: 0 };
 
@@ -805,6 +850,10 @@ export class BotBrain {
       }
       case WeaponId.GravityKnot:
         fire = ready && onTarget && d > 4 && d < 26;
+        break;
+      case WeaponId.LastLight:
+        // Launch from a safe distance, then fly it (see pilot()).
+        fire = ready && onTarget && d > sys.t.lastLight.radius * 0.8;
         break;
       case WeaponId.ArcLance:
         fire = ready && (onTarget || sig !== null) && d < sys.t.arc.range;
@@ -1125,6 +1174,9 @@ export class BotBrain {
       case WeaponId.DropCannon:
         fit = d < 11 ? 0.95 : d < 16 ? 0.5 : 0.1;
         break;
+      case WeaponId.LastLight:
+        fit = 3;
+        break;
       default:
         // Chrono Mortar and Magnet Harpoon are utilities, not duelling weapons for bots.
         fit = 0;
@@ -1213,8 +1265,28 @@ export class BotBrain {
       }
     }
 
+    // Carrying the Last Light: go find someone to use it on (the nearest enemy).
+    if (f.owned & (1 << WeaponId.LastLight) && !tgt) {
+      let near: Fighter | null = null;
+      let nd = Infinity;
+      for (const o of sys.fighters) {
+        if (!o.alive || !sys.enemies(f, o)) continue;
+        const d = Math.hypot(o.s.x - s.x, o.s.z - s.z);
+        if (d < nd) {
+          nd = d;
+          near = o;
+        }
+      }
+      if (near) {
+        score = 2;
+        goal = Goal.Hunt;
+        item = -1;
+        node = nav.index.nearest(near.s.x, near.s.y, near.s.z);
+      }
+    }
+
     // Perch: snipers hold the high ground.
-    if (pers.perch > 0 && nav.perches.length && !hurt) {
+    if (pers.perch > 0 && !(f.owned & (1 << WeaponId.LastLight)) && nav.perches.length && !hurt) {
       const sc = 0.15 + pers.perch * 0.45;
       if (sc > score) {
         score = sc;
@@ -1290,6 +1362,10 @@ export class BotBrain {
       }
       case ItemCode.Powerup:
         return 0.8 + (this.personality.signature === 'cloakFlank' && sub === 1 ? 0.3 : 0);
+      case ItemCode.Super:
+        return 1.6;
+      case ItemCode.Crate:
+        return f.modT > 0 ? 0 : 0.35;
     }
     return 0;
   }

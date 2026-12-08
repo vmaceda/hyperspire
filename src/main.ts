@@ -380,6 +380,14 @@ const KICK: Record<number, number> = {
 };
 
 let whiteT = 0;
+
+/** Colour of a temporary drop: Last Light white, Chaos Crate mint, weapons in their colour. */
+function tempColor(code: number, sub: number): number {
+  if (code === ItemCode.Super) return 0xffffff;
+  if (code === ItemCode.Crate) return 0x3affb0;
+  if (code === ItemCode.Weapon) return WEAPON_INFO[sub]?.color ?? 0xfff27a;
+  return 0xfff27a;
+}
 const c0 = (): CombatSystem | null => sim.combat ?? null;
 
 function addShake(a: number): void {
@@ -760,7 +768,7 @@ const driver = new FrameDriver((frameDt, now) => {
   if (c && items) {
     for (let i = 0; i < c.items.length; i++) {
       const it = c.items[i]!;
-      if (it.temp) items.setTemp(i, it.x, it.y, it.z, it.respawnT <= 0);
+      if (it.temp) items.setTemp(i, it.x, it.y, it.z, it.respawnT <= 0, tempColor(it.code, it.sub));
       else items.setAvailable(i, it.respawnT <= 0);
     }
   }

@@ -15,6 +15,15 @@
  *   Supply Drop  a Prism Rail and a power-up drop at the item spots
  *                nearest the middle of the map, for spectacleTime
  *   (Arena Flip needs Live Remix and arrives with it in Phase 5.)
+ *
+ * Phase 5 specials:
+ *   Last Light   the super weapon drops at the most central spot every lastLight.timer
+ *                seconds of live play, or when a Spectacle starts, if no copy is on the
+ *                map, in a hand or in the air. Announced (Super event, value 0); it
+ *                stays until taken.
+ *   Chaos Crates two crates at the next most central spots once the match goes live;
+ *                a crate gives a random Overclock mod and returns overclock.respawn s
+ *                after it is taken.
  */
 import type { Rng } from '../core/rng';
 import type { CombatSystem } from './combat/combat';
@@ -96,6 +105,12 @@ export class Match {
   spectacleT = 0;
   /** Item indices of the current Supply Drop. */
   private dropItems: number[] = [];
+  /** Seconds until the next Last Light drop. */
+  superT = 0;
+  /** Item index of the Last Light on the map (-1 none). */
+  superItem = -1;
+  /** Chaos Crates on/off (mutators and tests turn them off). */
+  specials = true;
   readonly limits: ModeLimits;
 
   constructor(
@@ -128,6 +143,10 @@ export class Match {
     }
     if (this.phase === MatchPhase.Over) return;
     this.time += dt;
+    if (this.specials) {
+      this.superT -= dt;
+      if (this.superT <= 0) this.dropSuper(sys);
+    }
 
     const h = this.t.hype;
     for (let i = 0; i < sys.eventCount; i++) {
@@ -163,6 +182,18 @@ export class Match {
   private setPhase(sys: CombatSystem, p: MatchPhase): void {
     this.phase = p;
     this.phaseT = 0;
+    if (p === MatchPhase.Live && this.specials) {
+      this.superT = sys.t.lastLight.timer;
+      // Crates at the 3rd and 4th most central spots (the first two take drops).
+      const n = this.dropSpots.length;
+      for (const k of [2, 3]) {
+        if (n === 0) break;
+        const spot = this.dropSpots[Math.min(k, n - 1)]!;
+        const at: [number, number, number] = k >= n ? [spot[0] + (k - 1) * 2, spot[1], spot[2] + 2] : spot;
+        const i = this.addTemp(sys, ItemCode.Crate, 0, at, Infinity);
+        sys.items[i]!.respawn = sys.t.overclock.respawn;
+      }
+    }
     sys.emit(E.MatchPhase, this.winner, -1, 0, p, this.team ? 1 : 0, 0, 0, 0);
   }
 
@@ -240,6 +271,23 @@ export class Match {
     if (id === SpectacleId.LowGravity) this.controller.gravityScale = h.lowGravityScale;
     else this.supplyDrop(sys);
     sys.emit(E.Spectacle, -1, -1, 0, id, 1, 0, 0, 0);
+    if (this.specials) this.dropSuper(sys);
+  }
+
+  /** Is a Last Light anywhere: on the map, held, or in flight? */
+  superAlive(sys: CombatSystem): boolean {
+    const it = this.superItem >= 0 ? sys.items[this.superItem] : undefined;
+    if (it && it.code === ItemCode.Super && it.respawnT === 0) return true;
+    for (const f of sys.fighters) if (f.owned & (1 << WeaponId.LastLight) || f.warhead >= 0) return true;
+    return false;
+  }
+
+  private dropSuper(sys: CombatSystem): void {
+    this.superT = sys.t.lastLight.timer;
+    if (this.superAlive(sys) || !this.dropSpots.length) return;
+    const p = this.dropSpots[0]!;
+    this.superItem = this.addTemp(sys, ItemCode.Super, 0, p, Infinity);
+    sys.emit(E.Super, -1, -1, WeaponId.LastLight, 0, 0, p[0], p[1], p[2]);
   }
 
   private endSpectacle(sys: CombatSystem): void {
@@ -272,11 +320,11 @@ export class Match {
     for (let i = 0; i < sys.items.length; i++) {
       const it = sys.items[i]!;
       if (it.temp && it.respawnT === Infinity) {
-        Object.assign(it, { code, sub, x: p[0], y: p[1], z: p[2], respawnT: 0, life });
+        Object.assign(it, { code, sub, x: p[0], y: p[1], z: p[2], respawnT: 0, life, respawn: undefined, hx: p[0], hy: p[1], hz: p[2] });
         return i;
       }
     }
-    sys.items.push({ code, sub, x: p[0], y: p[1], z: p[2], respawnT: 0, temp: true, life });
+    sys.items.push({ code, sub, x: p[0], y: p[1], z: p[2], respawnT: 0, temp: true, life, hx: p[0], hy: p[1], hz: p[2] });
     return sys.items.length - 1;
   }
 }

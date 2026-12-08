@@ -22,7 +22,7 @@ import { matchTunables, MatchPhase, SpectacleId, type MatchTunables } from '../.
 import { navFromData } from '../../src/render/mapOverlays';
 import { emptyFrame } from '../../src/input/actions';
 import { NavEdgeKind } from '../../src/world/gen/types';
-import { CombatEventType as E } from '../../src/game/combat/types';
+import { CombatEventType as E, ItemCode } from '../../src/game/combat/types';
 import { edgeRuns } from '../../tools/dev/gaps';
 import { pairing } from '../../tools/bot-bench';
 
@@ -184,10 +184,11 @@ describe('match flow', () => {
       run(sim, 2.1);
       expect(m.spectacle).toBe(-1);
       expect(sim.controller.gravityScale).toBe(1);
-      expect(sim.combat!.items.filter((i) => i.temp && i.respawnT <= 0).length).toBe(0);
+      expect(sim.combat!.items.filter((i) => i.temp && i.respawnT <= 0 && i.code !== ItemCode.Crate && i.code !== ItemCode.Super).length).toBe(0);
     }
-    // The temporary item list does not grow without bound.
-    expect(sim.combat!.items.filter((i) => i.temp).length).toBeLessThanOrEqual(2);
+    // The temporary item list does not grow without bound: two drop slots reused, plus
+    // the two Chaos Crates and one Last Light slot.
+    expect(sim.combat!.items.filter((i) => i.temp).length).toBeLessThanOrEqual(5);
     expect(seen.size).toBeGreaterThan(0);
   });
 
