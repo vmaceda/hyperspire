@@ -1,0 +1,83 @@
+:root {
+  --cyan: #22e6ff;
+  --magenta: #ff2bd6;
+  --yellow: #fff27a;
+  --bg: #05060c;
+  --ui-font: 'Segoe UI', system-ui, -apple-system, Roboto, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; background: var(--bg); color: #e8ecff; overflow: hidden;
+  font-family: var(--ui-font); -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent; overscroll-behavior: none;
+}
+#app { position: fixed; inset: 0; }
+.game-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+
+/* HUD */
+.hud { position: absolute; inset: 0; pointer-events: none; }
+.hud-brand {
+  position: absolute; top: calc(12px + env(safe-area-inset-top)); left: calc(16px + env(safe-area-inset-left));
+  font-weight: 800; letter-spacing: 0.2em; color: var(--cyan); text-shadow: 0 0 12px rgba(34,230,255,.6);
+}
+.hud-brand span { font-weight: 400; letter-spacing: 0.05em; color: #8a93b8; font-size: 12px; margin-left: 8px; }
+.hud-seed {
+  position: absolute; top: calc(36px + env(safe-area-inset-top)); left: calc(16px + env(safe-area-inset-left));
+  font: 600 13px ui-monospace, Menlo, Consolas, monospace; color: var(--yellow); letter-spacing: 0.08em;
+}
+.hud-crosshair {
+  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0,0,0,.5), 0 0 10px var(--cyan);
+}
+.hud-hints {
+  position: absolute; left: calc(16px + env(safe-area-inset-left)); bottom: calc(16px + env(safe-area-inset-bottom));
+  font-size: 13px; line-height: 1.6; color: #b9c1e6; background: rgba(5,6,12,.55); padding: 8px 12px; border-radius: 8px;
+}
+.hud-hints b { color: #fff; display: inline-block; min-width: 92px; }
+.hud-hints[data-device='touch'] { display: none; }
+.hud-prompt {
+  position: absolute; left: 50%; top: 58%; transform: translateX(-50%); display: none;
+  font-weight: 800; letter-spacing: 0.25em; font-size: 18px; color: #fff;
+  padding: 10px 22px; border: 2px solid var(--cyan); border-radius: 6px; background: rgba(5,6,12,.7);
+  box-shadow: 0 0 24px rgba(34,230,255,.35);
+}
+.hud-prompt.visible { display: block; }
+
+/* Performance overlay */
+.perf-overlay {
+  position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(320px + env(safe-area-inset-right));
+  display: none; pointer-events: none; min-width: 260px;
+  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; background: rgba(5,6,12,.82);
+  border: 1px solid #2a2f3d; border-radius: 6px; padding: 8px 10px;
+}
+.perf-overlay.visible { display: block; }
+.perf-overlay .title { color: var(--cyan); font-weight: 700; margin-bottom: 4px; }
+.perf-overlay .row { display: flex; justify-content: space-between; gap: 16px; }
+.perf-overlay .row span { color: #8a93b8; }
+.perf-overlay b.ok { color: #6dff9c; }
+.perf-overlay b.bad { color: #ff5d73; }
+@media (max-width: 900px) { .perf-overlay { right: calc(12px + env(safe-area-inset-right)); } }
+
+/* Touch controls */
+.touch-ui { position: absolute; inset: 0; pointer-events: none; display: none; }
+.touch-ui.visible { display: block; }
+.touch-stick-base {
+  position: absolute; left: 0; top: 0; width: 128px; height: 128px; margin: -64px 0 0 -64px;
+  border-radius: 50%; border: 2px solid rgba(34,230,255,.5); background: rgba(34,230,255,.08); display: none;
+}
+.touch-stick-base.active { display: block; }
+.touch-stick-knob {
+  position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+  border-radius: 50%; background: rgba(34,230,255,.55);
+}
+.touch-btn {
+  position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 12px; letter-spacing: 0.08em; color: #fff;
+  background: rgba(20,24,40,.55); border: 2px solid rgba(255,255,255,.35);
+}
+.touch-btn.pressed { background: rgba(34,230,255,.5); border-color: var(--cyan); }
+.touch-btn[data-action='0'] { border-color: rgba(255,43,214,.7); }
+
+/* lil-gui: keep it clear of safe areas and readable on TVs */
+.lil-gui.root { top: env(safe-area-inset-top) !important; right: env(safe-area-inset-right) !important; }
