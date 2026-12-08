@@ -155,10 +155,21 @@ export class LevelView {
     }
   }
 
+  /**
+   * Beat pulse for the shader and the jump pads: phase is the position inside the
+   * current beat (0..1); the pulse decays as exp(-5 phase), a sharp hit then a fall.
+   */
+  setBeat(phase: number): void {
+    const p = Math.exp(-5 * phase);
+    this.material.uniforms.uBeat!.value = p;
+    this.beatPulse = p;
+  }
+  private beatPulse = 0;
+
   /** Per-frame update from the (interpolated) player state. */
   update(p: PlayerState, eye: THREE.Vector3, time: number, harpoonTarget: number): void {
     this.material.uniforms.uTime!.value = time;
-    const pulse = 1.4 + Math.sin(time * 5) * 0.5;
+    const pulse = 1.2 + this.beatPulse * 1.4;
     for (let i = 0; i < this.pads.length; i++) {
       const mat = this.pads[i]!.material as THREE.MeshStandardMaterial;
       mat.emissiveIntensity = pulse;
@@ -213,6 +224,7 @@ function grayboxMaterial(palette: ThemePalette): THREE.ShaderMaterial {
         uColors: { value: colors },
         uLine: { value: new THREE.Color(palette.line) },
         uTime: { value: 0 },
+        uBeat: { value: 0 },
         uLight: { value: new THREE.Vector3(0.4, 0.85, 0.3).normalize() },
       },
     ]),
@@ -240,6 +252,7 @@ function grayboxMaterial(palette: ThemePalette): THREE.ShaderMaterial {
       uniform vec3 uLine;
       uniform vec3 uLight;
       uniform float uTime;
+      uniform float uBeat;
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying float vKind;
@@ -265,8 +278,9 @@ function grayboxMaterial(palette: ThemePalette): THREE.ShaderMaterial {
         float minor = grid(uv, 1.0, 1.0) * 0.12;
         float major = grid(uv, 4.0, 1.4) * 0.5;
         bool glow = k == 6 || k == 10;
-        col += uLine * max(minor, major) * (glow ? 0.0 : 1.0) * ao;
-        if (k == 6) col = uLine * 2.0;            // guide trims glow in the line colour
+        // Major grid lines and guide trims pulse with the soundtrack's beat (uBeat 1 -> 0).
+        col += uLine * max(minor, major * (1.0 + 0.6 * uBeat)) * (glow ? 0.0 : 1.0) * ao;
+        if (k == 6) col = uLine * (2.0 + 1.0 * uBeat); // guide trims glow in the line colour
         if (k == 10) col = base * 2.0;            // accent trims glow in their own colour
         if (k == 7) {                             // molten hazard: slow pulsing glow
           float w = 0.5 + 0.5 * sin(uTime * 2.0 + vWorld.x * 0.7 + vWorld.z * 0.5);

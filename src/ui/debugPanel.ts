@@ -154,6 +154,7 @@ export class DebugPanel {
       const af = g.addFolder('Audio');
       af.add(cp.audio, 'master', 0, 1, 0.05);
       af.add(cp.audio, 'sfx', 0, 1, 0.05).name('effects');
+      af.add(cp.audio, 'music', 0, 1, 0.05).name('music');
       af.add(cp.audio, 'announcer', 0, 1, 0.05);
       af.add(cp.audio, 'voice').name('Announcer voice');
       af.close();

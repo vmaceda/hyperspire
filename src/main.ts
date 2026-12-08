@@ -9,6 +9,7 @@
  * screen). The simulation (`GameSim`) touches only plain data; everything visual and
  * audible reads from it and from its per-tick combat events.
  */
+import { Music } from './audio/music';
 import { remixRunTunables } from './game/remix';
 import './style.css';
 import { config } from './core/config';
@@ -92,6 +93,7 @@ const viewModel = new ViewModel();
 renderer.scene.add(renderer.camera);
 renderer.camera.add(viewModel.root);
 const audio = new AudioEngine(audioTunables, !platform.touchFirst);
+const music = new Music(audio);
 /** Counters for the smoke test and the perf report. */
 const combatStats = { shots: 0, hits: 0, frags: 0, deaths: 0, pickups: 0, events: 0 };
 let hitstopT = 0;
@@ -277,6 +279,7 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     combatView = null;
   }
   stopAllLoops();
+  music.reset();
   playback = null;
   // Generated maps run an arena match against bots; the Movement Lab stays a sandbox.
   const match = map
@@ -815,6 +818,21 @@ const driver = new FrameDriver((frameDt, now) => {
   pose.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pose.pitch));
   eyePos.set(pose.x, pose.y, pose.z);
   const anchor = sim.noclip ? -1 : sim.controller.harpoonTarget(p);
+  // Soundtrack and beat pulse, both on the sim's beat clock (the lab uses its tick clock).
+  {
+    const simT = sim.combat ? sim.combat.time : sim.tick / 60;
+    const beatLen = 60 / (sim.combat ? sim.combat.t.bpm : combatTunables.bpm);
+    const msx = sim.matchState;
+    let lvl = 0;
+    if (msx?.live) {
+      lvl = 1 + (msx.hype >= 20 ? 1 : 0) + (msx.hype >= 55 || msx.spectacle >= 0 ? 1 : 0);
+      if (sim.combat!.dropT > 0) lvl = 4;
+    }
+    music.level = lvl;
+    music.hype = msx?.live ? msx.hype : 0;
+    music.update(simT, beatLen);
+    levelView.setBeat((((simT / beatLen) % 1) + 1) % 1);
+  }
   levelView.update(p, eyePos, now / 1000, anchor);
   if (introT < INTRO_TIME) {
     introT = Math.min(INTRO_TIME, introT + frameDt);

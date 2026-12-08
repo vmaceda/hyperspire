@@ -14,7 +14,9 @@
  *   Low Gravity  gravity x lowGravityScale for spectacleTime (jumps about 2.5x higher)
  *   Supply Drop  a Prism Rail and a power-up drop at the item spots
  *                nearest the middle of the map, for spectacleTime
- *   (Arena Flip needs Live Remix and arrives with it in Phase 5.)
+ *   The Drop   the music drops for dropTime: sys.dropT is set, so every Drop Cannon
+ *              shot is a screen-wide wave and the soundtrack goes full tilt
+ *   Arena Flip an immediate Live Remix (only on arenas that planned one)
  *
  * Phase 5 specials:
  *   Last Light   the super weapon drops at the most central spot every lastLight.timer
@@ -35,9 +37,9 @@ import type { ModeId } from '../world/gen/types';
 export const MatchPhase = { Warmup: 0, Live: 1, Over: 2 } as const;
 export type MatchPhase = (typeof MatchPhase)[keyof typeof MatchPhase];
 
-export const SpectacleId = { LowGravity: 0, SupplyDrop: 1 } as const;
+export const SpectacleId = { LowGravity: 0, SupplyDrop: 1, Drop: 2, ArenaFlip: 3 } as const;
 export type SpectacleId = (typeof SpectacleId)[keyof typeof SpectacleId];
-export const SPECTACLE_NAMES = ['LOW GRAVITY', 'SUPPLY DROP'];
+export const SPECTACLE_NAMES = ['LOW GRAVITY', 'SUPPLY DROP', 'THE DROP', 'ARENA FLIP'];
 
 export interface ModeLimits {
   /** Frags to win (team total in Team Frenzy). 0 = none. */
@@ -64,6 +66,8 @@ export interface MatchTunables {
     combo: number;
     spectacleTime: number;
     lowGravityScale: number;
+    /** The Drop spectacle: seconds of music drop (sys.dropT). */
+    dropTime: number;
     /** Seconds after a Spectacle before the meter fills again. */
     cooldown: number;
   };
@@ -86,6 +90,7 @@ export const matchTunables: MatchTunables = {
     combo: 6,
     spectacleTime: 20,
     lowGravityScale: 0.4,
+    dropTime: 12,
     cooldown: 8,
   },
 };
@@ -111,6 +116,8 @@ export class Match {
   superItem = -1;
   /** Chaos Crates and Last Light drops on/off (One-Shot Rails turns them off). */
   specials = true;
+  /** Arena Flip: set by the sim when the arena has a Live Remix (triggers one now). */
+  flipHook: (() => void) | null = null;
   /** Gravity scale outside Low Gravity spectacles (the Low Gravity mutator lowers it). */
   baseGravity = 1;
   readonly limits: ModeLimits;
@@ -266,12 +273,21 @@ export class Match {
 
   private startSpectacle(sys: CombatSystem): void {
     const h = this.t.hype;
-    const id = this.rng.int(0, SPECTACLE_NAMES.length - 1) as SpectacleId;
+    // Arena Flip only where a Live Remix can run.
+    const n = this.flipHook ? SPECTACLE_NAMES.length : SPECTACLE_NAMES.length - 1;
+    const id = this.rng.int(0, n - 1) as SpectacleId;
     this.spectacle = id;
     this.spectacleT = h.spectacleTime;
     this.hype = 0;
     if (id === SpectacleId.LowGravity) this.controller.gravityScale = h.lowGravityScale * this.baseGravity;
-    else this.supplyDrop(sys);
+    else if (id === SpectacleId.SupplyDrop) this.supplyDrop(sys);
+    else if (id === SpectacleId.Drop) {
+      this.spectacleT = Math.min(h.spectacleTime, h.dropTime);
+      sys.dropT = this.spectacleT;
+    } else {
+      this.flipHook!();
+      this.spectacleT = Math.min(h.spectacleTime, 3);
+    }
     sys.emit(E.Spectacle, -1, -1, 0, id, 1, 0, 0, 0);
     if (this.specials) this.dropSuper(sys);
   }

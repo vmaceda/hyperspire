@@ -187,6 +187,10 @@ export class GameSim {
       .sort((a, b) => Math.hypot(a[0] - cx, a[2] - cz) - Math.hypot(b[0] - cx, b[2] - cz))
       .slice(0, 4);
     this.matchState = new Match(match.mode, match.team, match.match, new RngRoot(`${match.seed}|match`, 1).stream('hype'), this.controller, spots);
+    if (this.remix) {
+      const rx = this.remix;
+      this.matchState.flipHook = () => rx.soon();
+    }
     if (mask) {
       let lowest = Infinity;
       if (match.nav) for (let n = 0; n < match.nav.nodes.length / 3; n++) lowest = Math.min(lowest, match.nav.nodes[n * 3 + 1]!);

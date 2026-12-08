@@ -101,8 +101,8 @@ const FOREMAN_FALLS = [
 ];
 
 /** Spectacle banners, indexed by SpectacleId. */
-export const SPECTACLE_CALLS = ['LOW GRAVITY', 'SUPPLY DROP'];
-const FOREMAN_SPECTACLES = ['The crowd voted. Gravity lost.', 'The Foreman is feeling generous. Check the middle.'];
+export const SPECTACLE_CALLS = ['LOW GRAVITY', 'SUPPLY DROP', 'THE DROP', 'ARENA FLIP'];
+const FOREMAN_SPECTACLES = ['The crowd voted. Gravity lost.', 'The Foreman is feeling generous. Check the middle.', 'Hold on to something. Here it comes.', 'Rearranging the arena. Mind the gaps.'];
 
 export const FOREMAN_POWERUPS = ['Fury Core is live.', 'A contestant has gone Phase Cloak.', 'Jet Boots are in play.', 'Overshield secured.'];
 

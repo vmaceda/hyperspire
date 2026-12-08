@@ -12,9 +12,11 @@ export interface AudioTunables {
   announcer: number;
   /** Speak announcer lines with the Web Speech API (subtitles show either way). */
   voice: boolean;
+  /** Adaptive soundtrack volume (0 = off). */
+  music: number;
 }
 
-export const audioTunables: AudioTunables = { master: 0.8, sfx: 0.8, announcer: 1, voice: true };
+export const audioTunables: AudioTunables = { master: 0.8, sfx: 0.8, announcer: 1, voice: true, music: 0.45 };
 
 export interface LoopHandle {
   source: AudioBufferSourceNode;
@@ -26,6 +28,7 @@ export class AudioEngine {
   ctx: AudioContext | null = null;
   private master!: GainNode;
   private sfx!: GainNode;
+  private music!: GainNode;
   private readonly buffers = new Map<string, AudioBuffer>();
   private readonly lastPlay = new Map<string, number>();
 
@@ -51,6 +54,8 @@ export class AudioEngine {
     this.master.connect(ctx.destination);
     this.sfx = ctx.createGain();
     this.sfx.connect(this.master);
+    this.music = ctx.createGain();
+    this.music.connect(this.master);
     for (const [name, p] of Object.entries(PRESETS)) {
       const data = renderPreset(p, ctx.sampleRate);
       const buf = ctx.createBuffer(1, data.length, ctx.sampleRate);
@@ -70,6 +75,7 @@ export class AudioEngine {
     if (!ctx) return;
     this.master.gain.value = this.t.master;
     this.sfx.gain.value = this.t.sfx;
+    this.music.gain.value = this.t.music;
     const l = ctx.listener;
     const cp = Math.cos(pitch);
     const fx = -Math.sin(yaw) * cp;
@@ -129,6 +135,25 @@ export class AudioEngine {
       p.connect(this.sfx);
     } else g.connect(this.sfx);
     src.start();
+  }
+
+  /**
+   * Schedule a soundtrack note at audio time `when` on the music bus (sample-accurate;
+   * the sequencer runs ahead of time). `rate` = 2^(semitones/12) pitches the buffer.
+   */
+  playAt(name: string, when: number, gain = 1, rate = 1): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.t.music <= 0) return;
+    const buf = this.buffers.get(name);
+    if (!buf) return;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g);
+    g.connect(this.music);
+    src.start(Math.max(when, ctx.currentTime));
   }
 
   /** Start a looping sound (beam, shield); stop it with stopLoop. */
