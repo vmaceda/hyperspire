@@ -10,6 +10,7 @@
  * deterministically with `${seed}#${attempt}`. The blueprint (mode, theme, players,
  * room count) always comes from the bare seed, so retries keep the same kind of map.
  */
+import { planRemix } from './remix';
 import { RngRoot } from '../../core/rng';
 import { CollisionWorld } from '../collision';
 import { buildLevelGeometry, type LevelDef, type Vec3 } from '../level';
@@ -360,6 +361,22 @@ export function attemptGenerate(seed: string, attempt: number, opts: GenOptions,
     for (const it of placed.items) if (!(d[it.node]! < Infinity)) throw new GenError('reach', `${it.kind} unreachable from a spawn`);
   }
   lap('items');
+
+  // ---- Live Remix: moving elements and validated arena states (arena modes only) ----
+  if (!gauntlet) {
+    const plan = planRemix({
+      nav,
+      level,
+      items: placed.items,
+      spawns: placed.spawns,
+      connectors,
+      regions: b.regions,
+      spaceType: (id) => g.nodes[id]?.type ?? '',
+      rng: root.stream('remix'),
+    });
+    if (plan) level.remix = plan;
+  }
+  lap('remix');
 
   const sp = placed.spawns[0]!;
   level.spawn = { pos: [sp.pos[0], sp.pos[1], sp.pos[2]], yaw: sp.yaw };

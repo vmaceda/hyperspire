@@ -148,6 +148,10 @@ export class BotBrain {
   private path: NavPath = { nodes: [], kinds: [] };
   private pi = 0;
   private pathAge = 0;
+  /** Nav version the current path was planned under (Live Remix bumps it). */
+  private navVersion: number;
+  /** Stand-off range while holding the Last Light (blast radius plus margin). */
+  private llRange = 20;
   private stuckT = 0;
   private lastProgress = Infinity;
   /** Edge execution: 0 walk, 1 pad flight, 2 gap (before take-off), 3 gap airborne. */
@@ -211,6 +215,7 @@ export class BotBrain {
     private readonly itemNodes: number[],
   ) {
     this.p = tierParams(tier);
+    this.navVersion = nav?.version ?? 0;
   }
 
   // =====================================================================================
@@ -305,7 +310,14 @@ export class BotBrain {
       return;
     }
 
-    if ((sys.tick + f.id * 2) % DECIDE_EVERY === 0) this.decide(sys);
+    // Live Remix changed the arena: drop the path (unless mid-gap or mid-pad) and decide again.
+    if (this.nav && this.nav.version !== this.navVersion && this.edgeMode === 0) {
+      this.navVersion = this.nav.version;
+      this.resetPath();
+      this.goalNode = -1;
+      this.decide(sys);
+    } else if ((sys.tick + f.id * 2) % DECIDE_EVERY === 0) this.decide(sys);
+    this.llRange = sys.t.lastLight.radius * 1.15;
     this.sigCd = Math.max(0, this.sigCd - dt);
     this.shieldT = Math.max(0, this.shieldT - dt);
     this.celebrateT = Math.max(0, this.celebrateT - dt);
@@ -567,6 +579,8 @@ export class BotBrain {
 
   private preferredRange(): number {
     const w = this.f.weapon;
+    // Last Light: stand off past the blast radius, so the launch is safe.
+    if (w === WeaponId.LastLight) return this.llRange;
     const base = this.personality.range;
     // The weapon in hand pulls the range toward where it works.
     const wr =

@@ -119,6 +119,8 @@ export interface LevelDef {
   prisms?: Vec3[];
   /** Storm Spire: open-sky spots where lightning strikes (floor points). */
   strikes?: Vec3[];
+  /** Live Remix: moving elements and the validated arena states (generated maps). */
+  remix?: RemixPlan;
   /** Falling below this height respawns the player. */
   killY: number;
 }
@@ -231,3 +233,30 @@ function faceNormal(a: Vec3, b: Vec3, c: Vec3): Vec3 {
   nz /= l;
   return [nx, ny, nz];
 }
+
+/** Live Remix element kinds. */
+export const RemixKind = { Gate: 0, Riser: 1, Bridge: 2 } as const;
+export type RemixKind = (typeof RemixKind)[keyof typeof RemixKind];
+
+/**
+ * One moving element. `min`/`max` is its box when active (gate closed, riser up,
+ * bridge extended). Inactive, a gate or riser sinks `travel` metres into the floor and
+ * a bridge retracts to nothing along its long axis.
+ */
+export interface RemixElement {
+  kind: RemixKind;
+  min: Vec3;
+  max: Vec3;
+  travel: number;
+  /** Nav edges this element blocks while active (gates, risers). */
+  edges: number[];
+  /** Nav nodes on a riser's footprint (not targets while it is up). */
+  nodes: number[];
+}
+
+export interface RemixPlan {
+  elements: RemixElement[];
+  /** Arena states as element bitmasks; states[0] is the starting layout (all inactive). */
+  states: number[];
+}
+

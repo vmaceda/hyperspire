@@ -84,10 +84,11 @@ export class CombatHud {
       <div class="ch-results"></div>
       <div class="ch-mod"></div>
       <div class="ch-muts"></div>
+      <div class="ch-remix"></div>
       <div class="ch-white"></div>`;
     parent.appendChild(root);
     this.root = root;
-    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board', 'match', 'clock', 'teams', 'hype', 'count', 'results', 'beat', 'locks', 'mod', 'white', 'muts']) {
+    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board', 'match', 'clock', 'teams', 'hype', 'count', 'results', 'beat', 'locks', 'mod', 'white', 'muts', 'remix']) {
       this.el[k] = root.querySelector(`.ch-${k}`) as HTMLElement;
     }
     this.el.slots!.addEventListener('pointerdown', (e) => {
@@ -102,6 +103,15 @@ export class CombatHud {
   /** Active mutators, listed under the match strip. */
   setMutators(names: string[]): void {
     this.el.muts!.textContent = names.join(' · ');
+  }
+
+  /** Live Remix countdown: seconds left, or a negative number to hide it. */
+  setRemix(sec: number): void {
+    const v = sec < 0 ? '' : sec < 0.05 ? 'REMIX' : `REMIX IN ${Math.ceil(sec)}`;
+    this.set('remix', v, () => {
+      this.el.remix!.textContent = v;
+      this.el.remix!.classList.toggle('on', v !== '');
+    });
   }
 
   /** Last Light white-out: opacity 0..1 (driven by main from the blast distance). */

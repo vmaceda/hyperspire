@@ -70,6 +70,10 @@ export class BotNav {
   readonly index: NodeIndex;
   /** 1 for nodes inside a damaging zone (molten pools). */
   readonly hazard: Uint8Array;
+  /** Live Remix: edges blocked by the current arena state (null = none). */
+  private blocked: Uint8Array | null = null;
+  /** Bumped when the blocked set changes, so brains know to re-path. */
+  version = 0;
   /** High, open nodes worth holding (tower roofs, perches): top of the height range. */
   readonly perches: number[] = [];
   private readonly g: Float64Array;
@@ -199,6 +203,13 @@ export class BotNav {
     return top;
   }
 
+  /** Live Remix: plan around these blocked edges from now on (drops cached paths). */
+  setBlocked(blocked: Uint8Array | null): void {
+    this.blocked = blocked;
+    this.cache.clear();
+    this.version++;
+  }
+
   /** Shortest path a -> b. The result is shared (cached): do not modify it. */
   path(a: number, b: number): NavPath {
     this.queries++;
@@ -239,6 +250,7 @@ export class BotNav {
       const outs = nav.out[v]!;
       for (let k = 0; k < outs.length; k++) {
         const e = outs[k]!;
+        if (this.blocked && this.blocked[e]) continue;
         const w = nav.edges[e * 3 + 1]!;
         // Gap edges no technique could land from a standing start are skipped.
         if (nav.edges[e * 3 + 2] === NavEdgeKind.Gap && this.gapPlan.get(v * 1048576 + w) === -1) continue;

@@ -2,6 +2,7 @@
  * Live debug panel (F1 or the backquote key). Binds directly to the tunable objects,
  * so every change takes effect on the next tick.
  */
+import type { RemixTunables } from '../game/remix';
 import { MUTATORS } from '../game/mutators';
 import GUI from 'lil-gui';
 import type { Config } from '../core/config';
@@ -21,6 +22,9 @@ export interface CombatPanel {
   restart: () => void;
   /** Mutator mask for the next match. */
   mutators: { mask: number };
+  /** Live Remix schedule (edited live) and an immediate remix. */
+  remix: RemixTunables;
+  remixNow: () => void;
 }
 
 export interface MapActions {
@@ -112,6 +116,12 @@ export class DebugPanel {
       df.add(cp.bots, 'shootBack').name('Shoot back');
       df.add(cp.bots, 'taunts').name('Taunts');
       df.close();
+      const rf = g.addFolder('Live Remix');
+      rf.add(cp.remix, 'every', 10, 240, 5).name('Every (s)');
+      rf.add(cp.remix, 'warn', 1, 20, 1).name('Warning (s)');
+      rf.add(cp.remix, 'moveTime', 0.3, 4, 0.1).name('Move time (s)');
+      rf.add(cp, 'remixNow').name('Remix now');
+      rf.close();
       const mf2 = g.addFolder('Match and Hype');
       const m = cp.match;
       mf2.add(m.frenzy, 'fragLimit', 0, 100, 1).name('Frenzy frag limit');

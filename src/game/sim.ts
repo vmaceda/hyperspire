@@ -8,6 +8,7 @@
  * fighter goes through the same movement controller and weapon code, and the Match
  * (modes, limits, Hype) steps after combat.
  */
+import { LiveRemix, remixRunTunables, type RemixTunables } from './remix';
 import { buildLevelGeometry, type LevelDef } from '../world/level';
 import { CollisionWorld } from '../world/collision';
 import { emptyFrame, type InputFrame } from '../input/actions';
@@ -58,6 +59,9 @@ export interface MatchSetup extends CombatSetup {
   /** Mutator bitmask (see mutators.ts) and its tunables. */
   mutators?: number;
   mutatorTunables?: MutatorTunables;
+  /** Live Remix: false turns it off; tunables default to remixRunTunables. */
+  remix?: boolean;
+  remixTunables?: RemixTunables;
 }
 
 /** How many bots a match gets: explicit count, else Duel 1, else the map's players - 1 (team: even sides). */
@@ -106,6 +110,8 @@ export class GameSim {
   readonly matchState: Match | null = null;
   readonly brains: BotBrain[] = [];
   readonly botNav: BotNav | null = null;
+  /** Live Remix schedule (generated arenas that planned one; null otherwise). */
+  readonly remix: LiveRemix | null = null;
   /** Fighter index of each brain (brains[i] drives fighters[brainOf[i]]). */
   private readonly brainOf: number[] = [];
   private readonly frames: InputFrame[] = [];
@@ -142,6 +148,12 @@ export class GameSim {
         const b = g.edges[e * 3 + 1]!;
         nav.gapPlan.set(a * 1048576 + b, planGap(combat, nav, a, b));
       }
+    }
+    // Live Remix: on unless the setup turns it off (tests, the Movement Lab has no plan).
+    if (level.remix && match.remix !== false && match.nav) {
+      const rx = new LiveRemix(level.remix, this.world, combat, match.remixTunables ?? remixRunTunables, match.nav.edges.length / 3);
+      this.remix = rx;
+      nav?.setBlocked(rx.blocked);
     }
     const itemNodes = match.items.map((it) => it.node);
     const root = new RngRoot(`${match.seed}|bots`, 1);
@@ -233,6 +245,11 @@ export class GameSim {
       c.step(this.frames, dt);
       m.step(c, dt);
       if (this.mutators && m.live) this.mutators.step(dt);
+      if (this.remix && m.live) {
+        const v = this.remix.version;
+        this.remix.step(dt);
+        if (v !== this.remix.version) this.botNav?.setBlocked(this.remix.blocked);
+      }
       // Brains hear about frags, pickups and respawns.
       for (let k = 0; k < c.eventCount; k++) {
         const e = c.events[k]!;

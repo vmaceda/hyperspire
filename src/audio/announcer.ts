@@ -56,6 +56,11 @@ export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
     if (e.value === 5) return [{ text: 'THE FLOOR IS LAVA', voice: 'callout', priority: 4 }, { text: 'The Foreman has opened the furnace. Seek higher ground.', voice: 'foreman', priority: 0 }];
     return [];
   }
+  if (e.type === CombatEventType.Remix) {
+    // value 0: the warning (x = seconds ahead); 1: the arena changes now.
+    if (e.value === 0) return [{ text: `REMIX IN ${Math.round(e.x)}`, voice: 'callout', priority: 3 }, { text: 'The Foreman is rearranging the furniture.', voice: 'foreman', priority: 0 }];
+    return [{ text: 'REMIX', voice: 'callout', priority: 3 }];
+  }
   if (e.type === CombatEventType.Mod) {
     return e.a === viewer ? [{ text: `OVERCLOCK: ${OVERCLOCK_CALLS[e.value] ?? ''}`, voice: 'callout', priority: 2 }] : [];
   }

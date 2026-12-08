@@ -26,6 +26,8 @@ export class LevelView {
   private readonly anchorHotMat: THREE.MeshStandardMaterial;
 
   readonly material: THREE.ShaderMaterial;
+  /** Level chunks with their rest height and intro delay (arena assembly intro). */
+  private readonly chunkMeshes: { m: THREE.Mesh; delay: number }[] = [];
 
   constructor(
     level: LevelDef,
@@ -43,8 +45,24 @@ export class LevelView {
       g.setAttribute('ao', new THREE.BufferAttribute(c.ao, 1));
       g.setIndex(new THREE.BufferAttribute(c.index, 1));
       g.computeBoundingSphere();
-      this.root.add(new THREE.Mesh(g, this.material));
+      const mesh = new THREE.Mesh(g, this.material);
+      this.root.add(mesh);
+      this.chunkMeshes.push({ m: mesh, delay: 0 });
     }
+    // Intro order: chunks nearest the middle of the arena assemble first.
+    let cx = 0;
+    let cz = 0;
+    for (const c of this.chunkMeshes) {
+      cx += c.m.geometry.boundingSphere!.center.x / this.chunkMeshes.length;
+      cz += c.m.geometry.boundingSphere!.center.z / this.chunkMeshes.length;
+    }
+    let far = 1;
+    for (const c of this.chunkMeshes) {
+      const s = c.m.geometry.boundingSphere!.center;
+      c.delay = Math.hypot(s.x - cx, s.z - cz);
+      far = Math.max(far, c.delay);
+    }
+    for (const c of this.chunkMeshes) c.delay /= far;
     const CYAN = palette.line;
 
     const padMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: CYAN, emissiveIntensity: 1.8 });
@@ -119,6 +137,22 @@ export class LevelView {
     );
     this.disc.visible = false;
     this.root.add(this.disc);
+  }
+
+  /**
+   * Arena assembly intro, k from 0 to 1 over its 3 s. Each chunk rises from 60 m below
+   * and settles with an ease-out-back overshoot; the centre lands first, the rim last
+   * (start = 0.55 * delay, then 0.45 of the intro to land). k = 1 puts all at rest.
+   */
+  intro(k: number): void {
+    for (const c of this.chunkMeshes) {
+      const p = Math.min(1, Math.max(0, (k - c.delay * 0.55) / 0.45));
+      // easeOutBack: 1 + (s+1)(p-1)^3 + s(p-1)^2, s = 1.4 (a small overshoot).
+      const q = p - 1;
+      const e = p >= 1 ? 1 : 1 + 2.4 * q * q * q + 1.4 * q * q;
+      c.m.position.y = -(1 - e) * 60;
+      c.m.visible = p > 0;
+    }
   }
 
   /** Per-frame update from the (interpolated) player state. */

@@ -9,6 +9,7 @@
  * screen). The simulation (`GameSim`) touches only plain data; everything visual and
  * audible reads from it and from its per-tick combat events.
  */
+import { remixRunTunables } from './game/remix';
 import './style.css';
 import { config } from './core/config';
 import { FixedStepLoop, FrameDriver } from './core/loop';
@@ -73,6 +74,16 @@ const MOVEMENT_DEFAULTS = structuredClone(movementTunables);
 let sim!: GameSim;
 let levelView!: LevelView;
 let themeView: ThemeView | null = null;
+/** Arena assembly intro: seconds played (INTRO_TIME = done). Skippable with any key or click. */
+const INTRO_TIME = 3;
+let introT = INTRO_TIME;
+const skipIntro = (): void => {
+  if (introT < INTRO_TIME) {
+    introT = INTRO_TIME;
+    levelView.intro(1);
+  }
+};
+window.addEventListener('pointerdown', skipIntro);
 let items: ItemsView | null = null;
 let overlays: DebugOverlays | null = null;
 let currentMap: GeneratedMap | null = null;
@@ -227,6 +238,8 @@ const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim
   audio: audioTunables,
   restart: () => lastApply && applyLevel(...lastApply),
   mutators: mutatorChoice,
+  remix: remixRunTunables,
+  remixNow: () => sim.remix?.soon(),
 });
 const seedScreen = new SeedScreen(app, () => choice, (c) => {
   seedScreen.toggle(false);
@@ -312,7 +325,10 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     renderer.scene.remove(themeView.root);
     themeView.dispose();
   }
-  themeView = new ThemeView(level);
+  themeView = new ThemeView(sim.level, sim.remix?.movers ?? [], palette.line);
+  // Generated arenas assemble in (render only: the sim's warmup countdown runs meanwhile).
+  introT = map ? 0 : INTRO_TIME;
+  levelView.intro(introT / INTRO_TIME);
   renderer.scene.add(themeView.root);
   renderer.scene.add(levelView.root);
   items = map ? new ItemsView(map, (slot) => WEAPON_INFO[slot === 1 ? WeaponId.Tally : slot]?.color ?? 0xffd23a) : null;
@@ -507,6 +523,9 @@ function eventAudio(e: CombatEvent, c: CombatSystem, me: number): void {
     case E.Split:
       audio.play('split', 1, 1, at);
       break;
+    case E.Remix:
+      audio.play(e.value === 1 ? 'remix' : 'remixWarn', 1, 1);
+      break;
     case E.Lightning:
       audio.play(e.value === 1 ? 'thunder' : 'lock', e.value === 1 ? 1 : 0.6, e.value === 1 ? 1 : 0.7, at);
       break;
@@ -621,6 +640,7 @@ function loadLab(): void {
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
+  skipIntro();
   if (e.code === 'F3') {
     e.preventDefault();
     perf.toggle();
@@ -796,6 +816,10 @@ const driver = new FrameDriver((frameDt, now) => {
   eyePos.set(pose.x, pose.y, pose.z);
   const anchor = sim.noclip ? -1 : sim.controller.harpoonTarget(p);
   levelView.update(p, eyePos, now / 1000, anchor);
+  if (introT < INTRO_TIME) {
+    introT = Math.min(INTRO_TIME, introT + frameDt);
+    levelView.intro(introT / INTRO_TIME);
+  }
   items?.update(now / 1000);
   themeView?.update(now / 1000);
   const c = sim.combat;
@@ -825,6 +849,8 @@ const driver = new FrameDriver((frameDt, now) => {
     const over = ms?.phase === MatchPhase.Over;
     combatHud.update(c, meF, frameDt, !over && (collector.heldActions() & bit(Action.Scores)) !== 0);
     if (ms) combatHud.updateMatch(ms, c, meF, frameDt);
+    const rx = sim.remix;
+    combatHud.setRemix(rx && ms?.live ? (rx.untilNext <= rx.tun.warn ? rx.untilNext : rx.moving > 0 ? 0 : -1) : -1);
     // Results screen: fire (any device) starts a rematch on the same arena.
     if (over && ms.phaseT >= 2 && collector.heldActions() & bit(Action.Fire)) rematch();
   }
