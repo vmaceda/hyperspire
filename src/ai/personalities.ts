@@ -2,9 +2,7 @@
  * The eight bot personalities (PROMPT.md, "Bots and enemy AI"), as data.
  *
  * A personality biases the shared utility brain; it never gets abilities a player
- * does not have. Three favourite weapons (Swarm Hive, Gravity Knot, Echo Repeater)
- * arrive in Phase 5; until then those bots use the stand-in named in `favourite`, and
- * `phase5Favourite` records the intended one.
+ * does not have.
  *
  * Taunts are original, short and good-natured. They appear in the kill feed only.
  */
@@ -16,7 +14,6 @@ export interface Personality {
   /** One-line summary for the scoreboard tooltip and docs. */
   role: string;
   favourite: WeaponId;
-  phase5Favourite?: string;
   /** 0..1: how much the bot wants to fight rather than collect or hold. */
   aggression: number;
   /** Distance (m) the bot tries to fight at. */
@@ -125,8 +122,7 @@ export const PERSONALITIES: Personality[] = [
     id: 'juno',
     name: 'Juno Static',
     role: 'Air acrobat',
-    favourite: WeaponId.Buzzhound,
-    phase5Favourite: 'Swarm Hive',
+    favourite: WeaponId.SwarmHive,
     aggression: 0.7,
     range: 12,
     itemFocus: 0.4,
@@ -145,8 +141,7 @@ export const PERSONALITIES: Personality[] = [
     id: 'brick',
     name: 'Brick',
     role: 'Tank',
-    favourite: WeaponId.Doorbreaker,
-    phase5Favourite: 'Gravity Knot',
+    favourite: WeaponId.GravityKnot,
     aggression: 0.85,
     range: 3,
     itemFocus: 0.7,
@@ -165,8 +160,7 @@ export const PERSONALITIES: Personality[] = [
     id: 'lumen',
     name: 'Lumen Ash',
     role: 'Ghost',
-    favourite: WeaponId.Tally,
-    phase5Favourite: 'Echo Repeater',
+    favourite: WeaponId.EchoRepeater,
     aggression: 0.55,
     range: 9,
     itemFocus: 0.5,

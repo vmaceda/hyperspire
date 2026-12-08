@@ -5,7 +5,7 @@
 import type { ModeId, SizeClass, ThemeId } from './types';
 
 /** Bump whenever generator output for a given seed changes. */
-export const GENERATOR_VERSION = 1;
+export const GENERATOR_VERSION = 2;
 
 export interface ModeRules {
   size: SizeClass;

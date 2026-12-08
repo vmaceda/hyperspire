@@ -1,5 +1,5 @@
 /**
- * Combat and weapon tunables (Phase 3). Plain typed data, exposed in the debug panel.
+ * Combat and weapon tunables (Phases 3 and 5). Plain typed data, exposed in the debug panel.
  *
  * Time-to-kill targets (from full health, no armour, every shot hitting):
  *   standard weapons 1.2 to 2.0 s, power weapons about 0.6 s.
@@ -14,13 +14,21 @@ export const WeaponId = {
   Doorbreaker: 3,
   Buzzhound: 4,
   ArcLance: 5,
-  PrismRail: 6,
+  GravityKnot: 6,
+  SwarmHive: 7,
+  ChronoMortar: 8,
+  PrismRail: 9,
+  MagnetHarpoon: 10,
+  EchoRepeater: 11,
+  DropCannon: 12,
+  /** The super weapon: not in a slot; it replaces the held weapon until fired. */
+  LastLight: 13,
 } as const;
 export type WeaponId = (typeof WeaponId)[keyof typeof WeaponId];
 
-/** Weapons that exist in Phase 3, in slot order. Slots 7 to 12 arrive in Phase 5. */
-export const WEAPON_IDS: WeaponId[] = [1, 2, 3, 4, 5, 6];
-export const WEAPON_SLOTS = 7;
+/** The twelve slot weapons, in slot order (keys 1-9, 0, -, =). Weapon id = slot. */
+export const WEAPON_IDS: WeaponId[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+export const WEAPON_SLOTS = 14;
 
 export interface WeaponInfo {
   name: string;
@@ -29,7 +37,7 @@ export interface WeaponInfo {
   /** Tracer / projectile colour. */
   color: number;
   /** Crosshair style for the HUD. */
-  crosshair: 'ring' | 'dot' | 'wide' | 'saw' | 'arc' | 'rail';
+  crosshair: 'ring' | 'dot' | 'wide' | 'saw' | 'arc' | 'rail' | 'knot' | 'swarm' | 'mortar' | 'hook' | 'smg' | 'beat' | 'super';
   /** Ammo given by the weapon pickup, and the cap. 0 = infinite. */
   pickupAmmo: number;
   maxAmmo: number;
@@ -45,8 +53,21 @@ export const WEAPON_INFO: Record<number, WeaponInfo> = {
   [WeaponId.Doorbreaker]: { name: 'Doorbreaker', icon: 'DBK', color: 0xffe25a, crosshair: 'wide', pickupAmmo: 16, maxAmmo: 40, packAmmo: 10, power: false },
   [WeaponId.Buzzhound]: { name: 'Buzzhound', icon: 'BZH', color: 0xff6a2a, crosshair: 'saw', pickupAmmo: 25, maxAmmo: 60, packAmmo: 15, power: false },
   [WeaponId.ArcLance]: { name: 'Arc Lance', icon: 'ARC', color: 0x7a8cff, crosshair: 'arc', pickupAmmo: 80, maxAmmo: 200, packAmmo: 50, power: false },
+  [WeaponId.GravityKnot]: { name: 'Gravity Knot', icon: 'KNOT', color: 0xa06bff, crosshair: 'knot', pickupAmmo: 8, maxAmmo: 20, packAmmo: 4, power: false },
+  [WeaponId.SwarmHive]: { name: 'Swarm Hive', icon: 'SWRM', color: 0xff8a3a, crosshair: 'swarm', pickupAmmo: 24, maxAmmo: 60, packAmmo: 12, power: false },
+  [WeaponId.ChronoMortar]: { name: 'Chrono Mortar', icon: 'CHRN', color: 0x3affb0, crosshair: 'mortar', pickupAmmo: 6, maxAmmo: 15, packAmmo: 3, power: false },
   [WeaponId.PrismRail]: { name: 'Prism Rail', icon: 'RAIL', color: 0xff4ad8, crosshair: 'rail', pickupAmmo: 8, maxAmmo: 20, packAmmo: 5, power: true },
+  [WeaponId.MagnetHarpoon]: { name: 'Magnet Harpoon', icon: 'HOOK', color: 0x9aa8c8, crosshair: 'hook', pickupAmmo: 0, maxAmmo: 0, packAmmo: 0, power: false },
+  [WeaponId.EchoRepeater]: { name: 'Echo Repeater', icon: 'ECHO', color: 0x6ad0ff, crosshair: 'smg', pickupAmmo: 90, maxAmmo: 220, packAmmo: 50, power: false },
+  [WeaponId.DropCannon]: { name: 'Drop Cannon', icon: 'DROP', color: 0xff3a6a, crosshair: 'beat', pickupAmmo: 14, maxAmmo: 36, packAmmo: 8, power: false },
+  [WeaponId.LastLight]: { name: 'Last Light', icon: 'LAST', color: 0xffffff, crosshair: 'super', pickupAmmo: 1, maxAmmo: 1, packAmmo: 0, power: true },
 };
+
+/** Overclock mods (Chaos Crates). Bit i of a mod mask = OVERCLOCK_NAMES[i]. */
+export const ModId = { Ricochet: 0, SplitShot: 1, Vampiric: 2, Freeze: 3, Giant: 4, Homing: 5, ChainReaction: 6, Rubber: 7 } as const;
+export type ModId = (typeof ModId)[keyof typeof ModId];
+export const MOD_COUNT = 8;
+export const OVERCLOCK_NAMES = ['Ricochet', 'Split Shot', 'Vampiric', 'Freeze', 'Giant Projectiles', 'Homing', 'Chain Reaction', 'Rubber'];
 
 export interface CombatTunables {
   maxHealth: number;
@@ -151,6 +172,130 @@ export interface CombatTunables {
     overloadDps: number;
     overloadBurst: number;
   };
+  knot: {
+    speed: number;
+    /** Gravity on the lobbed knot, as a fraction of world gravity. */
+    gravity: number;
+    directDamage: number;
+    /** Seconds before an unlanded knot opens anyway. */
+    fuse: number;
+    life: number;
+    radius: number;
+    /** Pull acceleration at the rim (m/s^2); it doubles toward the core. */
+    pull: number;
+    coreRadius: number;
+    coreDps: number;
+    collapseDamage: number;
+    collapseRadius: number;
+    repulseDamage: number;
+    repulseRadius: number;
+    repulseKnock: number;
+    /** How strongly a knot bends projectiles passing through (1/s). */
+    projectileBend: number;
+    /** Pickups drift toward the core at this speed (m/s). */
+    itemPull: number;
+    orbitRadius: number;
+    orbitSpeed: number;
+    refire: number;
+  };
+  swarm: {
+    /** Seconds of painting per lock. */
+    paintTime: number;
+    paintConeDeg: number;
+    paintRange: number;
+    maxLocks: number;
+    rocketSpeed: number;
+    /** Homing turn rate (1/s, blend factor per second). */
+    rocketTurn: number;
+    rocketDamage: number;
+    splashRadius: number;
+    splashDamage: number;
+    /** Knockback from a rocket blast (rocket jumps). */
+    knock: number;
+    refire: number;
+    salvoGap: number;
+    orbitRadius: number;
+    orbitSpeed: number;
+    orbitMax: number;
+    /** Mid-air boost from spending the orbiting rockets while looking down. */
+    boost: number;
+  };
+  mortar: {
+    speed: number;
+    directDamage: number;
+    fuse: number;
+    domeRadius: number;
+    domeTime: number;
+    /** Projectiles inside a slow dome move at this fraction of their speed. */
+    slowProjectiles: number;
+    /** Fighters inside a slow dome move at this fraction of real time. */
+    slowFighters: number;
+    haste: number;
+    /** A rocket leaving a slow dome leaves at this multiple of its normal speed. */
+    exitBoost: number;
+    refire: number;
+    maxDomes: number;
+  };
+  harpoon: {
+    range: number;
+    yankDamage: number;
+    /** Speed a yanked enemy is pulled toward you (m/s). */
+    yankSpeed: number;
+    reelRange: number;
+    reelConeDeg: number;
+    reelCooldown: number;
+    refire: number;
+  };
+  echo: {
+    damage: number;
+    refire: number;
+    spreadDeg: number;
+    range: number;
+    /** Seconds of your own shots an echo replays. */
+    replay: number;
+    cooldown: number;
+    ammo: number;
+  };
+  drop: {
+    damage: number;
+    range: number;
+    coneDeg: number;
+    refire: number;
+    /** Damage multiplier for a shot fired inside the beat window. */
+    onBeat: number;
+    /** Beat window, +/- seconds (80 ms default; accessibility setting widens it to 200 ms). */
+    window: number;
+    /** Alt: charge across a bar (4 beats) for up to this damage and range multiple. */
+    chargeBeats: number;
+    chargeMax: number;
+    knock: number;
+    /** During a music drop, a shot is a screen-wide wave: this range and damage. */
+    dropRange: number;
+    dropDamage: number;
+  };
+  lastLight: {
+    speed: number;
+    life: number;
+    radius: number;
+    damage: number;
+    /** Seconds between Last Light drops when no Spectacle brings one. */
+    timer: number;
+  };
+  overclock: {
+    time: number;
+    vampiric: number;
+    freezeTime: number;
+    freezeScale: number;
+    giantScale: number;
+    homingRange: number;
+    chainRadius: number;
+    chainDamage: number;
+    rubberBounces: number;
+    splitDeg: number;
+    respawn: number;
+  };
+  /** Beats per minute of the sim's beat clock (the music follows it). */
+  bpm: number;
   rail: {
     minDamage: number;
     maxDamage: number;
@@ -262,6 +407,110 @@ export const combatTunables: CombatTunables = {
     overloadDps: 55,
     overloadBurst: 40,
   },
+  knot: {
+    speed: 24,
+    gravity: 0.6,
+    directDamage: 20,
+    fuse: 0.9,
+    life: 3,
+    radius: 7,
+    pull: 22,
+    coreRadius: 1.6,
+    coreDps: 45,
+    collapseDamage: 35,
+    collapseRadius: 4,
+    repulseDamage: 30,
+    repulseRadius: 6,
+    repulseKnock: 16,
+    projectileBend: 4,
+    itemPull: 5,
+    orbitRadius: 2.2,
+    orbitSpeed: 9,
+    refire: 0.9,
+  },
+  swarm: {
+    paintTime: 0.2,
+    paintConeDeg: 8,
+    paintRange: 70,
+    maxLocks: 6,
+    rocketSpeed: 30,
+    rocketTurn: 5,
+    rocketDamage: 16,
+    splashRadius: 2.5,
+    splashDamage: 10,
+    knock: 9,
+    refire: 0.45,
+    salvoGap: 0.06,
+    orbitRadius: 1.4,
+    orbitSpeed: 6,
+    orbitMax: 6,
+    boost: 11,
+  },
+  mortar: {
+    speed: 24,
+    directDamage: 20,
+    fuse: 2.5,
+    domeRadius: 5,
+    domeTime: 6,
+    slowProjectiles: 0.25,
+    slowFighters: 0.6,
+    haste: 1.3,
+    exitBoost: 3,
+    refire: 1,
+    maxDomes: 2,
+  },
+  harpoon: {
+    range: 45,
+    yankDamage: 15,
+    yankSpeed: 16,
+    reelRange: 40,
+    reelConeDeg: 8,
+    reelCooldown: 5,
+    refire: 0.5,
+  },
+  echo: {
+    damage: 7,
+    refire: 0.1,
+    spreadDeg: 1.2,
+    range: 80,
+    replay: 2,
+    cooldown: 8,
+    ammo: 10,
+  },
+  drop: {
+    damage: 24,
+    range: 14,
+    coneDeg: 22,
+    refire: 0.38,
+    onBeat: 1.3,
+    window: 0.08,
+    chargeBeats: 4,
+    chargeMax: 2.5,
+    knock: 9,
+    dropRange: 60,
+    dropDamage: 60,
+  },
+  lastLight: {
+    speed: 26,
+    life: 8,
+    radius: 18,
+    damage: 300,
+    timer: 240,
+  },
+  overclock: {
+    time: 30,
+    vampiric: 0.3,
+    freezeTime: 1.5,
+    freezeScale: 0.6,
+    giantScale: 2.5,
+    homingRange: 12,
+    chainRadius: 4,
+    chainDamage: 50,
+    rubberBounces: 3,
+    splitDeg: 6,
+    respawn: 30,
+  },
+  bpm: 150,
   rail: {
     minDamage: 45,
     maxDamage: 100,

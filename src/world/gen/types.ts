@@ -125,7 +125,7 @@ export type ItemKind = 'weapon' | 'powerup' | 'mega' | 'health' | 'armor' | 'amm
 export interface ItemDef {
   kind: ItemKind;
   pos: Vec3;
-  /** Weapon slot (1-6) for weapons, power-up index for power-ups. */
+  /** Weapon slot = weapon id (1-12) for weapons, power-up index for power-ups. */
   slot: number;
   /** Nav node the item sits on. */
   node: number;

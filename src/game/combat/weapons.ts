@@ -1,6 +1,7 @@
 /**
- * Weapon fire logic for the six Phase 3 weapons. Each weapon has a primary fire, an
- * alt fire and a signature trick:
+ * Weapon fire logic for the Phase 3 weapons (slots 1 to 5 and 9; slots 6 to 8 and 10 to
+ * 12 plus Last Light live in weapons2.ts). Each weapon has a primary fire, an alt fire
+ * and a signature trick:
  *
  *   1 Kinetic Gauntlet  hold to charge a punch (breaks armour and Buzzhound shields,
  *                       launches); alt punches the floor to launch yourself upward.
@@ -15,7 +16,7 @@
  *                       the third bounce a blade homes on the nearest enemy within 8 m.
  *   5 Arc Lance         hitscan lightning chaining to 3 more targets within 6 m; alt is a
  *                       slow Arc Orb. Trick: hit your own orb with the beam -> Overload storm.
- *   6 Prism Rail        hold to charge a hitscan rail that pierces players and thin
+ *   9 Prism Rail        hold to charge a hitscan rail that pierces players and thin
  *                       walls; alt fires a prism shard that sticks to surfaces. Trick: a
  *                       rail through a shard splits into five beams.
  *
@@ -25,7 +26,8 @@ import { Action, isHeld, wasPressed, type InputFrame } from '../../input/actions
 import { WEAPON_INFO, WEAPON_IDS, WeaponId } from './config';
 import type { CombatSystem, Vec3Out } from './combat';
 import { raySphere, rayCapsule, spreadDir } from './hits';
-import { CombatEventType as E, EventFlag, ProjKind, type Fighter } from './types';
+import { CombatEventType as E, EventFlag, ProjKind, ShotKind, type Fighter } from './types';
+import { chronoMortar, dropCannon, echoRepeater, gravityKnot, lastLight, magnetHarpoon, recordShot, swarmHive } from './weapons2';
 
 const GOLDEN = 2.399963229728653;
 const eye: Vec3Out = { x: 0, y: 0, z: 0 };
@@ -43,11 +45,12 @@ export function weaponHolsterReset(f: Fighter): void {
   f.beam = false;
   f.shield = false;
   f.chainCount = 0;
+  f.lockCount = 0;
 }
 
 /** Best owned weapon with ammo, for auto-switching when empty. */
 function bestWeapon(sys: CombatSystem, f: Fighter): WeaponId {
-  const order: WeaponId[] = [WeaponId.PrismRail, WeaponId.ArcLance, WeaponId.Buzzhound, WeaponId.Doorbreaker, WeaponId.Tally, WeaponId.Gauntlet];
+  const order: WeaponId[] = [WeaponId.PrismRail, WeaponId.SwarmHive, WeaponId.ArcLance, WeaponId.EchoRepeater, WeaponId.DropCannon, WeaponId.Buzzhound, WeaponId.GravityKnot, WeaponId.Doorbreaker, WeaponId.Tally, WeaponId.Gauntlet];
   for (const w of order) if (f.owned & (1 << w) && sys.hasAmmo(f, w)) return w;
   return WeaponId.Gauntlet;
 }
@@ -73,7 +76,13 @@ export function stepWeapon(sys: CombatSystem, f: Fighter, fr: InputFrame, dt: nu
   f.chainCount = 0;
 
   // ---- Switching ----
-  if (fr.weapon > 0 && fr.weapon <= 6) sys.selectWeapon(f, fr.weapon as WeaponId);
+  // Holding Last Light: it stays up until fired (switching is locked).
+  if (f.switchTo === WeaponId.LastLight) {
+    f.weapon = WeaponId.LastLight;
+    lastLight(sys, f, fr);
+    return;
+  }
+  if (fr.weapon > 0 && fr.weapon <= 12) sys.selectWeapon(f, fr.weapon as WeaponId);
   else if (wasPressed(fr, Action.NextWeapon)) sys.selectWeapon(f, cycle(f, 1));
   else if (wasPressed(fr, Action.PrevWeapon)) sys.selectWeapon(f, cycle(f, -1));
   else if (wasPressed(fr, Action.WeaponWheel) && f.lastWeapon) sys.selectWeapon(f, f.lastWeapon);
@@ -115,8 +124,26 @@ export function stepWeapon(sys: CombatSystem, f: Fighter, fr: InputFrame, dt: nu
     case WeaponId.ArcLance:
       arcLance(sys, f, fr, dt);
       break;
+    case WeaponId.GravityKnot:
+      gravityKnot(sys, f, fr);
+      break;
+    case WeaponId.SwarmHive:
+      swarmHive(sys, f, fr, dt);
+      break;
+    case WeaponId.ChronoMortar:
+      chronoMortar(sys, f, fr);
+      break;
     case WeaponId.PrismRail:
       prismRail(sys, f, fr, dt);
+      break;
+    case WeaponId.MagnetHarpoon:
+      magnetHarpoon(sys, f, fr);
+      break;
+    case WeaponId.EchoRepeater:
+      echoRepeater(sys, f, fr);
+      break;
+    case WeaponId.DropCannon:
+      dropCannon(sys, f, fr, dt);
       break;
   }
 }
@@ -418,49 +445,67 @@ function arcLance(sys: CombatSystem, f: Fighter, fr: InputFrame, dt: number): vo
     sys.eye(f, eye);
     sys.aim(f, dir);
     sys.spawnProjectile(ProjKind.Orb, f.id, eye.x + dir.x * 0.6, eye.y + dir.y * 0.6 - 0.1, eye.z + dir.z * 0.6, dir.x * a.orbSpeed, dir.y * a.orbSpeed, dir.z * a.orbSpeed, a.orbLife, a.orbDamage);
+    recordShot(sys, f, ShotKind.Orb, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z);
     sys.emit(E.Shot, f.id, -1, W, 1, 0, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z);
   }
 }
 
 function beam(sys: CombatSystem, f: Fighter, dt: number): void {
-  const a = sys.t.arc;
-  const W = WeaponId.ArcLance;
   sys.eye(f, eye);
   sys.aim(f, dir);
-  f.beam = true;
-  const w = sys.traceWorld(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, a.range);
+  recordShot(sys, f, ShotKind.Beam, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z);
+  beamFrom(sys, f, eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, dt, false);
+}
+
+/**
+ * One tick of Arc Lance beam from (ox, oy, oz) along (dx, dy, dz). `echo` = replayed by an
+ * Echo Repeater hologram: same damage and Overload rules, but it does not move the
+ * owner's own beam visuals (a Tracer is emitted instead).
+ */
+export function beamFrom(sys: CombatSystem, f: Fighter, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, dt: number, echo: boolean): void {
+  const a = sys.t.arc;
+  const W = WeaponId.ArcLance;
+  if (!echo) f.beam = true;
+  const w = sys.traceWorld(ox, oy, oz, dx, dy, dz, a.range);
   let end = Math.min(w, a.range);
   // Own orbs on the beam: Overload.
   let orb = -1;
   for (let i = 0; i < sys.projectiles.length; i++) {
     const p = sys.projectiles[i]!;
     if (!p.active || p.kind !== ProjKind.Orb || p.owner !== f.id) continue;
-    const tt = raySphere(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, p.x, p.y, p.z, 0.7);
+    const tt = raySphere(ox, oy, oz, dx, dy, dz, p.x, p.y, p.z, 0.7);
     if (tt >= 0 && tt < end) {
       end = tt;
       orb = i;
     }
   }
-  const id = sys.traceFighters(eye.x, eye.y, eye.z, dir.x, dir.y, dir.z, end, f.id);
+  const id = sys.traceFighters(ox, oy, oz, dx, dy, dz, end, f.id);
   if (id >= 0) {
     end = sys.lastT;
     orb = -1;
   }
-  f.beamX = eye.x + dir.x * end;
-  f.beamY = eye.y + dir.y * end;
-  f.beamZ = eye.z + dir.z * end;
+  const bx = ox + dx * end;
+  const by = oy + dy * end;
+  const bz = oz + dz * end;
+  if (echo) sys.emit(E.Tracer, f.id, -1, W, 2, 0, ox, oy, oz, bx, by, bz);
+  else {
+    f.beamX = bx;
+    f.beamY = by;
+    f.beamZ = bz;
+  }
   if (orb >= 0) {
     const p = sys.projectiles[orb]!;
     p.active = false;
     sys.splash(p.x, p.y, p.z, a.overloadRadius, a.overloadBurst, f.id, W, 8);
     sys.spawnArea(f.id, p.x, p.y, p.z, a.overloadRadius, a.overloadTime, a.overloadDps);
-    sys.emit(E.Overload, f.id, -1, W, 0, 0, p.x, p.y, p.z);
+    sys.emit(E.Overload, f.id, -1, W, echo ? 1 : 0, 0, p.x, p.y, p.z);
     return;
   }
   if (id < 0) return;
   const o = sys.fighters[id]!;
-  const head = sys.isHead(o, f.beamY);
+  const head = sys.isHead(o, by);
   sys.damage(o, f.id, a.dps * dt, W, head ? EventFlag.Head : 0);
+  if (echo) return;
   // Chain to up to chainCount more enemies, each within chainRange of the previous link.
   let prev = o;
   const used = (1 << o.id) | (1 << f.id);
@@ -489,7 +534,7 @@ function beam(sys: CombatSystem, f: Fighter, dt: number): void {
 }
 
 // =======================================================================================
-// 6. Prism Rail
+// 9. Prism Rail
 
 function prismRail(sys: CombatSystem, f: Fighter, fr: InputFrame, dt: number): void {
   const r = sys.t.rail;

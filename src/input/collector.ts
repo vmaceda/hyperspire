@@ -21,8 +21,8 @@ import { clampUnit, shapeStick, type Vec2Out } from './shaping';
 import { mouseRadiansPerCount, type InputTunables } from '../core/config';
 
 const DEG = Math.PI / 180;
-/** Number keys 1..9, 0 select weapon slots 1..10. */
-const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
+/** Number keys 1..9, 0, minus and equals select weapon slots 1..12. */
+const WEAPON_KEYS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'];
 
 export class InputCollector {
   // Keyboard and mouse

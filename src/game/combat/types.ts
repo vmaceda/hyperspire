@@ -12,6 +12,8 @@ export interface Fighter {
   /** -1 in free-for-all, 0 red, 1 blue. */
   team: number;
   bot: boolean;
+  /** Too heavy to yank with the Magnet Harpoon (Gauntlet brutes, the boss). */
+  heavy: boolean;
   s: PlayerState;
   /** Movement state at the previous tick (render interpolation). */
   prev: PlayerState;
@@ -75,6 +77,60 @@ export interface Fighter {
   hurtT: number;
   /** Seconds the fighter has been airborne (for AIR MAIL). */
   airT: number;
+
+  // ---- Phase 5 weapons ----
+  /** Swarm Hive locks (fighter ids, repeats allowed) and painting timer. */
+  locks: Int16Array;
+  lockCount: number;
+  lockT: number;
+  /** Swarm Hive rockets waiting to leave in a salvo. */
+  salvoLeft: number;
+  salvoT: number;
+  /** Movement time scale this tick (Chrono domes, Freeze); 1 = normal. */
+  timeScale: number;
+  freezeT: number;
+  /** Magnet Harpoon reel cooldown. */
+  reelCdT: number;
+  /** Echo Repeater: recent shots (ring buffer of SHOT_REC floats each) and the live echo. */
+  shots: Float32Array;
+  shotHead: number;
+  echoCdT: number;
+  echo: EchoState;
+  /** Last Light warhead this fighter is steering (projectile index), or -1. */
+  warhead: number;
+
+  // ---- Overclock mods ----
+  /** Arena: one mod on one weapon for a while. */
+  modMask: number;
+  modWeapon: number;
+  modT: number;
+  /** Gauntlet Run: stacking mods that apply to every weapon (count per mod). */
+  perm: Uint8Array;
+}
+
+/** Floats per recorded shot: tick, kind, x, y, z, dx, dy, dz. */
+export const SHOT_REC = 8;
+/** Recorded shots (2 s at 60 Hz, one per tick at most). */
+export const SHOT_CAP = 128;
+export const ShotKind = { Bullet: 0, Orb: 1, Beam: 2 } as const;
+
+/** A holographic echo replaying its owner's last shots from where they were fired. */
+export interface EchoState {
+  active: boolean;
+  /** Seconds since the echo appeared. */
+  t: number;
+  /** Tick the replay window starts at (the echo replays shots from tick0 on). */
+  tick0: number;
+  /** Ticks of history it replays. */
+  span: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  /** Copy of the owner's shot ring at spawn, and how many entries it holds. */
+  buf: Float32Array;
+  count: number;
+  next: number;
 }
 
 export function makeFighter(id: number, name: string, team: number, bot: boolean, s: PlayerState): Fighter {
@@ -83,6 +139,7 @@ export function makeFighter(id: number, name: string, team: number, bot: boolean
     name,
     team,
     bot,
+    heavy: false,
     s,
     prev: { ...s },
     alive: true,
@@ -128,10 +185,27 @@ export function makeFighter(id: number, name: string, team: number, bot: boolean
     hurtZ: 0,
     hurtT: 0,
     airT: 0,
+    locks: new Int16Array(8),
+    lockCount: 0,
+    lockT: 0,
+    salvoLeft: 0,
+    salvoT: 0,
+    timeScale: 1,
+    freezeT: 0,
+    reelCdT: 0,
+    shots: new Float32Array(SHOT_CAP * SHOT_REC),
+    shotHead: 0,
+    echoCdT: 0,
+    echo: { active: false, t: 0, tick0: 0, span: 0, x: 0, y: 0, z: 0, yaw: 0, buf: new Float32Array(SHOT_CAP * SHOT_REC), count: 0, next: 0 },
+    warhead: -1,
+    modMask: 0,
+    modWeapon: 0,
+    modT: 0,
+    perm: new Uint8Array(8),
   };
 }
 
-export const ProjKind = { Bolt: 1, Saw: 2, Orb: 3, Shard: 4 } as const;
+export const ProjKind = { Bolt: 1, Saw: 2, Orb: 3, Shard: 4, Knot: 5, Rocket: 6, Grenade: 7, Warhead: 8, Bullet: 9 } as const;
 export type ProjKind = (typeof ProjKind)[keyof typeof ProjKind];
 
 export interface Projectile {
@@ -159,11 +233,33 @@ export interface Projectile {
   parried: boolean;
   /** Order of creation, for "oldest shard" bookkeeping. */
   serial: number;
+  /** Rocket: locked target fighter id (-1 = dumbfire). */
+  target: number;
+  /** Grenade: haste dome instead of slow. Rocket: orbiting its owner. */
+  alt: boolean;
+  /** Saw orbiting a Gravity Knot: area index, else -1. */
+  orbit: number;
+  /** Orbit angle (radians). */
+  ang: number;
+  /** Inside a slow dome last tick (rockets leave a slow dome at triple speed). */
+  slowed: boolean;
+  /** Overclock mods carried by this projectile (bit mask) and their stack levels summed. */
+  mod: number;
+  /** Remaining bounces granted by Rubber / Ricochet. */
+  extraBounces: number;
+  /** Weapon that fired it (for damage credit and mods). */
+  weapon: number;
 }
 
-/** A lingering area effect: the Arc Lance Overload storm. */
+export const AreaKind = { Storm: 0, Singularity: 1, SlowDome: 2, HasteDome: 3 } as const;
+export type AreaKind = (typeof AreaKind)[keyof typeof AreaKind];
+
+/** A lingering area effect: Overload storm, Gravity Knot singularity, Chrono dome. */
 export interface AreaEffect {
   active: boolean;
+  kind: AreaKind;
+  /** Seconds it has existed. */
+  age: number;
   owner: number;
   x: number;
   y: number;
@@ -205,6 +301,28 @@ export const CombatEventType = {
   Spectacle: 20,
   /** Match flow: value = MatchPhase entered. */
   MatchPhase: 21,
+  /** Gravity Knot opened (value 1) / collapsed (2) / repulsed (3) at x,y,z. */
+  Knot: 22,
+  /** Swarm Hive lock on b (value = lock count). */
+  Lock: 23,
+  /** Chrono dome opened at x,y,z; value 0 slow, 1 haste. */
+  Dome: 24,
+  /** Magnet Harpoon: value 0 grapple, 1 yank b, 2 reel item (weapon = item index), 3 release. */
+  Hook: 25,
+  /** Echo appeared (value 1) or faded (0) for a. */
+  Echo: 26,
+  /** Drop Cannon blast: value = damage scale, flags 1 on beat, 2 drop wave; x2.. = aim. */
+  Beat: 27,
+  /** Last Light: value 0 dropped (x,y,z), 1 picked up, 2 launched, 3 shot down, 4 detonated. */
+  Super: 28,
+  /** Overclock mod attached: value = ModId, weapon = weapon. */
+  Mod: 29,
+  /** Live Remix: value 0 warning (seconds in x), 1 remix applied. */
+  Remix: 30,
+  /** Mutator note (value = MutatorId): Mirror Match rotation, Pinata burst. */
+  Mutator: 31,
+  /** Gauntlet Run flow: value = GauntletEvent code. */
+  Gauntlet: 32,
 } as const;
 export type CombatEventType = (typeof CombatEventType)[keyof typeof CombatEventType];
 
@@ -235,7 +353,7 @@ export interface CombatEvent {
   z2: number;
 }
 
-export const ItemCode = { Weapon: 1, Health: 2, Mega: 3, Armor: 4, Ammo: 5, Powerup: 6 } as const;
+export const ItemCode = { Weapon: 1, Health: 2, Mega: 3, Armor: 4, Ammo: 5, Powerup: 6, Crate: 7, Super: 8 } as const;
 
 /** A pickup on the map at runtime. */
 export interface ItemState {
@@ -250,4 +368,8 @@ export interface ItemState {
   /** Temporary item (Spectacle drop): it vanishes when taken or when `life` runs out. */
   temp?: boolean;
   life?: number;
+  /** Home position (items pulled by a Gravity Knot drift back after it closes). */
+  hx?: number;
+  hy?: number;
+  hz?: number;
 }

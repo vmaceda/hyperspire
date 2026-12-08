@@ -562,7 +562,8 @@ export class BotBrain {
     const w = this.f.weapon;
     const base = this.personality.range;
     // The weapon in hand pulls the range toward where it works.
-    const wr = w === WeaponId.Gauntlet ? 1.8 : w === WeaponId.Doorbreaker ? 5 : w === WeaponId.Buzzhound ? 10 : w === WeaponId.ArcLance ? 12 : w === WeaponId.PrismRail ? 30 : 14;
+    const wr =
+      w === WeaponId.Gauntlet ? 1.8 : w === WeaponId.Doorbreaker ? 5 : w === WeaponId.DropCannon ? 7 : w === WeaponId.Buzzhound ? 10 : w === WeaponId.ArcLance ? 12 : w === WeaponId.GravityKnot ? 12 : w === WeaponId.EchoRepeater ? 14 : w === WeaponId.SwarmHive ? 22 : w === WeaponId.PrismRail ? 30 : 14;
     return (base + wr) / 2;
   }
 
@@ -608,6 +609,9 @@ export class BotBrain {
         px += vx * k;
         py += vy * k * 0.5;
         pz += vz * k;
+        // Lobbed weapons: aim above the target by the drop over the flight, 1/2 g t^2.
+        const lob = lobGravity(sys, f.weapon);
+        if (lob > 0 && flight > 0) py += 0.5 * lob * flight * flight * (0.6 + 0.4 * p.lead);
       }
       const sig = this.signatureAim(sys, tgt);
       if (sig) {
@@ -785,6 +789,22 @@ export class BotBrain {
       }
       case WeaponId.Doorbreaker:
         fire = ready && onTarget && d < 16;
+        break;
+      case WeaponId.SwarmHive: {
+        // Paint a few locks (more at higher tiers), then let go for the salvo.
+        const want = Math.min(sys.t.swarm.maxLocks, 2 + Math.floor(this.tier / 2));
+        if (f.charge >= 0) fire = f.lockCount < want && f.charge < 1.8 && visible;
+        else fire = ready && onTarget && f.refireT <= 0 && f.salvoLeft === 0;
+        break;
+      }
+      case WeaponId.DropCannon: {
+        // Higher tiers wait for the beat (the music tells them, as it tells the player).
+        const beatWait = this.tier >= 5 ? Math.abs(sys.beatOffset()) <= sys.t.drop.window * 0.9 : true;
+        fire = ready && onTarget && d < sys.t.drop.range * 1.1 && (beatWait || sys.dropT > 0);
+        break;
+      }
+      case WeaponId.GravityKnot:
+        fire = ready && onTarget && d > 4 && d < 26;
         break;
       case WeaponId.ArcLance:
         fire = ready && (onTarget || sig !== null) && d < sys.t.arc.range;
@@ -1028,6 +1048,8 @@ export class BotBrain {
     }
     // Tally burst marks the target (it then shows through walls).
     if (w === WeaponId.Tally && combo && d > 8 && d < 35 && f.altRefireT <= 0 && this.rng.chance(0.15)) this.wantAlt = true;
+    // Lumen leaves echoes as decoys; tier 6+ bots echo an Arc Orb for a delayed Overload.
+    if (w === WeaponId.EchoRepeater && f.echoCdT <= 0 && f.ammo[WeaponId.EchoRepeater]! > sys.t.echo.ammo + 10 && (pers.signature === 'cloakFlank' || combo) && this.rng.chance(0.2)) this.wantAlt = true;
     // Buzzhound shield up when something is about to hit us up close.
     if (w === WeaponId.Buzzhound && combo && f.shieldBrokenT <= 0) {
       for (const pr of sys.projectiles) {
@@ -1080,7 +1102,20 @@ export class BotBrain {
       case WeaponId.PrismRail:
         fit = d > 14 ? 1 : 0.5;
         break;
+      case WeaponId.GravityKnot:
+        fit = d > 5 && d < 20 ? 0.75 : 0.25;
+        break;
+      case WeaponId.SwarmHive:
+        fit = d > 8 ? 0.85 : 0.4;
+        break;
+      case WeaponId.EchoRepeater:
+        fit = d < 30 ? 0.72 : 0.45;
+        break;
+      case WeaponId.DropCannon:
+        fit = d < 11 ? 0.95 : d < 16 ? 0.5 : 0.1;
+        break;
       default:
+        // Chrono Mortar and Magnet Harpoon are utilities, not duelling weapons for bots.
         fit = 0;
     }
     return fit + (w === this.personality.favourite ? 0.25 : 0);
@@ -1234,6 +1269,7 @@ export class BotBrain {
       }
       case ItemCode.Weapon: {
         if (sub === WeaponId.Tally) return f.twin ? 0 : 0.3;
+        if (sub === WeaponId.ChronoMortar || sub === WeaponId.MagnetHarpoon) return f.owned & (1 << sub) ? 0 : 0.15;
         const fav = sub === this.personality.favourite ? 0.45 : 0;
         // Holding only the spawn weapons makes any real weapon urgent.
         const bare = (f.owned & ~((1 << WeaponId.Gauntlet) | (1 << WeaponId.Tally))) === 0;
@@ -1250,7 +1286,14 @@ export class BotBrain {
 
 /** Projectile speed of a weapon's primary fire (0 = hitscan or melee). */
 function projectileSpeed(sys: CombatSystem, w: number): number {
-  return w === WeaponId.Tally ? sys.t.tally.speed : w === WeaponId.Buzzhound ? sys.t.buzzhound.speed : 0;
+  const t = sys.t;
+  return w === WeaponId.Tally ? t.tally.speed : w === WeaponId.Buzzhound ? t.buzzhound.speed : w === WeaponId.GravityKnot ? t.knot.speed : w === WeaponId.SwarmHive ? t.swarm.rocketSpeed : w === WeaponId.ChronoMortar ? t.mortar.speed : 0;
+}
+
+/** Gravity acting on a weapon's lobbed projectile (0 = flies straight). */
+function lobGravity(sys: CombatSystem, w: number): number {
+  const g = sys.mt.gravity * sys.controller.gravityScale;
+  return w === WeaponId.GravityKnot ? g * sys.t.knot.gravity : w === WeaponId.ChronoMortar ? g : 0;
 }
 
 // =======================================================================================

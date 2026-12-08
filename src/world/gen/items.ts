@@ -79,15 +79,21 @@ export function placeItems(inp: ItemInput): ItemResult {
   const central = cand.slice().sort((a, b) => sum[a]! - sum[b]! || a - b);
 
   // ---- Weapons ----
-  let slot = 1;
+  // The slot is the weapon id (1-12). The most central weapon spot holds the power weapon
+  // (Prism Rail, slot 9); the others get a seeded shuffle of the standard arsenal, so each
+  // seed brings its own subset of the twelve. Slot 2 (Tally Pistol) gives Twin Tally.
+  const arsenal = [2, 3, 4, 5, 6, 7, 8, 10, 11, 12];
+  rng.shuffle(arsenal);
+  const slots = [9, ...arsenal];
+  let wi = 0;
   for (const minD of [16, 12, 8]) {
     for (const v of central) {
       if (items.filter((i) => i.kind === 'weapon').length >= rules.weapons) break;
       if (!far(v, minD)) continue;
       // Skip from the very centre occasionally so maps are not all hub-only.
       if (rng.chance(0.25)) continue;
-      put('weapon', v, slot);
-      slot = (slot % 6) + 1;
+      put('weapon', v, slots[wi % slots.length]!);
+      wi++;
     }
     if (items.filter((i) => i.kind === 'weapon').length >= rules.weapons) break;
   }

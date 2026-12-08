@@ -738,7 +738,7 @@ describe('damage rules', () => {
   it('weapon pickups give the weapon, ammo and switch to it', () => {
     const a = arena();
     const me = fighter(a, 'me', 0, 0);
-    a.sys.items.push(itemFromDef({ kind: 'weapon', pos: [0, 0, 0], slot: 6, node: 0 }));
+    a.sys.items.push(itemFromDef({ kind: 'weapon', pos: [0, 0, 0], slot: 9, node: 0 }));
     step(a);
     expect(me.owned & (1 << WeaponId.PrismRail)).toBeTruthy();
     expect(me.ammo[WeaponId.PrismRail]).toBe(WEAPON_INFO[WeaponId.PrismRail]!.pickupAmmo);

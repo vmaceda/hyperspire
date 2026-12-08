@@ -19,9 +19,10 @@ import type { LevelDef } from '../../world/level';
 import type { ItemDef, SpawnDef } from '../../world/gen/types';
 import { MoveEvent, type PlayerController, type PlayerState } from '../movement/player';
 import type { MovementTunables } from '../movement/tunables';
-import { POWERUP_COUNT, PowerupId, WEAPON_INFO, WeaponId, type CombatTunables } from './config';
-import { aimDir, rayCapsule } from './hits';
+import { MOD_COUNT, ModId, POWERUP_COUNT, PowerupId, WEAPON_INFO, WeaponId, type CombatTunables } from './config';
+import { aimDir, rayCapsule, raySphere } from './hits';
 import {
+  AreaKind,
   CombatEventType as E,
   EventFlag,
   ItemCode,
@@ -35,6 +36,8 @@ import {
   type Projectile,
 } from './types';
 import { stepWeapon, weaponHolsterReset } from './weapons';
+import { explodeWarhead, stepEcho, steerWarhead } from './weapons2';
+import { Rng } from '../../core/rng';
 
 const MAX_PROJECTILES = 256;
 const MAX_AREAS = 16;
@@ -70,6 +73,17 @@ export class CombatSystem {
   private serial = 0;
   readonly hit: RayHit = makeRayHit();
   readonly dir: Vec3Out = { x: 0, y: 0, z: 0 };
+  /** Seconds left of a music drop (Drop Cannon fires a screen-wide wave while > 0). */
+  dropT = 0;
+  /** Deterministic stream for Chaos Crate mods and similar picks (seeded by the match). */
+  rng = new Rng(1, 2, 3, 4);
+  /** Mutator hooks (set by the match): extra heal per damage dealt, frag side effects. */
+  vampire = 0;
+  onFragHook: ((victim: Fighter, killer: Fighter | null) => void) | null = null;
+  /** Gauntlet Run and other modes: extra hook after damage to non-contestant fighters. */
+  onDamageHook: ((target: Fighter, attacker: number, dmg: number) => void) | null = null;
+  /** Idle input for fighters steering a warhead (their body stands still). */
+  private readonly still: InputFrame = { moveX: 0, moveY: 0, lookYaw: 0, lookPitch: 0, held: 0, pressed: 0, released: 0, dodgeX: 0, dodgeY: 0, weapon: 0, device: 'kbm' };
 
   constructor(
     readonly world: CollisionWorld,
@@ -80,11 +94,17 @@ export class CombatSystem {
     readonly setup: CombatSetup,
   ) {
     for (let i = 0; i < MAX_PROJECTILES; i++) {
-      this.projectiles.push({ active: false, kind: ProjKind.Bolt, owner: -1, x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, life: 0, bounces: 0, damage: 0, stuck: false, mark: false, parried: false, serial: 0 });
+      this.projectiles.push({ active: false, kind: ProjKind.Bolt, owner: -1, x: 0, y: 0, z: 0, px: 0, py: 0, pz: 0, vx: 0, vy: 0, vz: 0, life: 0, bounces: 0, damage: 0, stuck: false, mark: false, parried: false, serial: 0, target: -1, alt: false, orbit: -1, ang: 0, slowed: false, mod: 0, extraBounces: 0, weapon: 0 });
     }
-    for (let i = 0; i < MAX_AREAS; i++) this.areas.push({ active: false, owner: -1, x: 0, y: 0, z: 0, radius: 0, t: 0, dps: 0 });
+    for (let i = 0; i < MAX_AREAS; i++) this.areas.push({ active: false, kind: AreaKind.Storm, age: 0, owner: -1, x: 0, y: 0, z: 0, radius: 0, t: 0, dps: 0 });
     for (let i = 0; i < MAX_EVENTS; i++) this.events.push({ type: E.Shot, a: -1, b: -1, weapon: 0, value: 0, flags: 0, x: 0, y: 0, z: 0, x2: 0, y2: 0, z2: 0 });
-    for (const it of setup.items) this.items.push(itemFromDef(it));
+    for (const it of setup.items) {
+      const st = itemFromDef(it);
+      st.hx = st.x;
+      st.hy = st.y;
+      st.hz = st.z;
+      this.items.push(st);
+    }
     controller.harpoonOnFire = false;
     controller.onDamage = (s, dmg) => {
       const f = this.stepping;
@@ -123,7 +143,56 @@ export class CombatSystem {
     f.s.airJumps = 0;
     f.markT = 0;
     f.shieldBrokenT = 0;
+    f.freezeT = 0;
+    f.modMask = 0;
+    f.modT = 0;
+    f.salvoLeft = 0;
     weaponHolsterReset(f);
+    this.applyLoadoutHook?.(f);
+  }
+
+  /** Mutators override the spawn loadout (One-Shot Rails, Mirror Match, Glass Cannons). */
+  applyLoadoutHook: ((f: Fighter) => void) | null = null;
+
+  // =====================================================================================
+  // Beat clock: the sim owns musical time so the Drop Cannon is deterministic; the
+  // music sequencer follows it. Beat n happens at t = n * 60 / bpm.
+
+  get beatLen(): number {
+    return 60 / this.t.bpm;
+  }
+
+  /** Signed seconds from the nearest beat (negative: just before it). */
+  beatOffset(): number {
+    const L = this.beatLen;
+    const ph = this.time - Math.floor(this.time / L) * L;
+    return ph <= L / 2 ? ph : ph - L;
+  }
+
+  // =====================================================================================
+  // Overclock mods
+
+  /** Mods active on a shot from weapon w: the arena crate mod plus Gauntlet perm mods. */
+  modsFor(f: Fighter, w: number): number {
+    let m = f.modT > 0 && f.modWeapon === w ? f.modMask : 0;
+    const p = f.perm;
+    for (let i = 0; i < MOD_COUNT; i++) if (p[i]! > 0) m |= 1 << i;
+    return m;
+  }
+
+  /** Stack level of a mod for a shot (Gauntlet Run stacks; arena crates give 1). */
+  modLevel(f: Fighter, w: number, mod: number): number {
+    let n = f.perm[mod]!;
+    if (f.modT > 0 && f.modWeapon === w && f.modMask & (1 << mod)) n++;
+    return n;
+  }
+
+  /** Attach a random Overclock mod to the held weapon (Chaos Crate). */
+  giveMod(f: Fighter, mod: number): void {
+    f.modMask = 1 << mod;
+    f.modWeapon = f.switchTo;
+    f.modT = this.t.overclock.time;
+    this.emit(E.Mod, f.id, -1, f.switchTo, mod, 0, f.s.x, f.s.y, f.s.z);
   }
 
   eye(f: Fighter, out: Vec3Out): Vec3Out {
@@ -162,10 +231,22 @@ export class CombatSystem {
         if (f.deadT >= this.t.respawnDelay && (f.bot || wants || f.deadT >= this.t.respawnForce)) this.respawn(f);
         continue;
       }
+      if (f.warhead >= 0) {
+        // Steering Last Light: look input flies the warhead; the body stands still.
+        steerWarhead(this, f, fr);
+        Object.assign(f.prev, f.s);
+        this.stepping = f;
+        this.controller.step(f.s, this.still, dt);
+        this.stepping = null;
+        this.timers(f, dt);
+        continue;
+      }
       if (!f.bot && fr.device !== 'kbm') this.aimAssist(f, fr, dt);
       Object.assign(f.prev, f.s);
+      f.timeScale = this.timeScaleAt(f.s.x, f.s.y + 1, f.s.z, false) * (f.freezeT > 0 ? this.t.overclock.freezeScale : 1);
       this.stepping = f;
-      this.controller.step(f.s, fr, dt);
+      // Chrono domes: movement runs on scaled time (60% in a slow dome, 130% in haste).
+      this.controller.step(f.s, fr, dt * f.timeScale);
       this.stepping = null;
       if (!f.alive) continue;
       if (f.s.teleported && f.s.events & (MoveEvent.Teleport | MoveEvent.BlinkTeleport)) this.telefrag(f);
@@ -177,6 +258,8 @@ export class CombatSystem {
     }
     this.stepProjectiles(dt);
     this.stepAreas(dt);
+    for (const f of this.fighters) if (f.echo.active) stepEcho(this, f, dt);
+    if (this.dropT > 0) this.dropT = Math.max(0, this.dropT - dt);
     for (const it of this.items) {
       if (it.temp) {
         // Temporary drops never respawn; they expire after `life` seconds.
@@ -194,6 +277,10 @@ export class CombatSystem {
     f.hurtT = Math.max(0, f.hurtT - dt);
     f.shieldBrokenT = Math.max(0, f.shieldBrokenT - dt);
     f.floorCdT = Math.max(0, f.floorCdT - dt);
+    f.freezeT = Math.max(0, f.freezeT - dt);
+    f.reelCdT = Math.max(0, f.reelCdT - dt);
+    f.echoCdT = Math.max(0, f.echoCdT - dt);
+    if (f.modT > 0) f.modT = Math.max(0, f.modT - dt);
     if (f.multiT > 0) {
       f.multiT -= dt;
       if (f.multiT <= 0) f.multi = 0;
@@ -288,6 +375,14 @@ export class CombatSystem {
     target.armor = Math.max(0, target.armor - absorbed * armorBreak);
     const toHealth = dmg - absorbed;
     target.s.health -= toHealth;
+    if (att && att !== target && att.alive) {
+      // Vampiric mod (per stack) and the Vampire mutator heal the attacker.
+      const mods = this.modsFor(att, weapon);
+      let heal = this.vampire;
+      if (mods & (1 << ModId.Vampiric)) heal += t.overclock.vampiric * this.modLevel(att, weapon, ModId.Vampiric);
+      if (heal > 0) att.s.health = Math.min(t.overchargeMax, att.s.health + dmg * heal);
+      if (mods & (1 << ModId.Freeze)) target.freezeT = t.overclock.freezeTime;
+    }
     if (att && att !== target) {
       target.lastAttacker = att.id;
       target.lastAttackT = this.time;
@@ -296,6 +391,7 @@ export class CombatSystem {
       target.hurtT = 1;
     }
     this.emit(E.Hit, attacker, target.id, weapon, dmg, flags, target.s.x, target.s.y + target.s.height * 0.6, target.s.z);
+    this.onDamageHook?.(target, attacker, dmg);
     if (target.s.health <= 0) this.frag(target, attacker, weapon, flags);
     return dmg;
   }
@@ -329,6 +425,11 @@ export class CombatSystem {
     victim.s.vx = victim.s.vy = victim.s.vz = 0;
     victim.s.harpoon = false;
     victim.s.blink = 0;
+    if (victim.warhead >= 0) {
+      const w = this.projectiles[victim.warhead];
+      if (w?.active && w.kind === ProjKind.Warhead) explodeWarhead(this, w);
+      victim.warhead = -1;
+    }
     let f = flags & (EventFlag.Head | EventFlag.Telefrag | EventFlag.Env);
     const k = killer >= 0 ? this.fighters[killer]! : null;
     let multi = 0;
@@ -349,7 +450,18 @@ export class CombatSystem {
       if (weapon && WEAPON_INFO[weapon]?.power) f |= EventFlag.Power;
     }
     this.emit(E.Frag, killer, victim.id, weapon, multi, f, victim.s.x, victim.s.y + 0.9, victim.s.z, k ? k.streak : 0, 0, 0);
+    // Chain Reaction mod: the killer's frags explode.
+    if (k && k !== victim && this.modsFor(k, weapon) & (1 << ModId.ChainReaction) && !this.chaining) {
+      const o = this.t.overclock;
+      this.chaining = true;
+      this.splash(victim.s.x, victim.s.y + 1, victim.s.z, o.chainRadius, o.chainDamage, k.id, weapon, 8, victim.id);
+      this.emit(E.Impact, k.id, -1, WeaponId.SwarmHive, 3, 0, victim.s.x, victim.s.y + 1, victim.s.z);
+      this.chaining = false;
+    }
+    this.onFragHook?.(victim, k && k !== victim ? k : null);
   }
+
+  private chaining = false;
 
   /** Respawn at the spawn point farthest from living enemies (ties: lowest index). */
   respawn(f: Fighter): void {
@@ -428,6 +540,15 @@ export class CombatSystem {
     }
   }
 
+  /** Give item i to a fighter from anywhere (Magnet Harpoon reel). */
+  takeItem(f: Fighter, i: number): boolean {
+    const it = this.items[i];
+    if (!it || it.respawnT > 0 || !this.take(f, it)) return false;
+    if (it.temp) it.respawnT = Infinity;
+    this.emit(E.Pickup, f.id, -1, i, it.code, it.sub, it.x, it.y, it.z);
+    return true;
+  }
+
   /** Apply an item to a fighter. Returns false (item stays) if it would do nothing. */
   private take(f: Fighter, it: ItemState): boolean {
     const t = this.t;
@@ -469,12 +590,31 @@ export class CombatSystem {
         let gave = false;
         for (let w = 1; w < f.ammo.length; w++) {
           const info = WEAPON_INFO[w];
-          if (!info || !info.maxAmmo || !(f.owned & (1 << w)) || f.ammo[w]! >= info.maxAmmo) continue;
+          if (!info || !info.maxAmmo || !info.packAmmo || !(f.owned & (1 << w)) || f.ammo[w]! >= info.maxAmmo) continue;
           f.ammo[w] = Math.min(info.maxAmmo, f.ammo[w]! + info.packAmmo);
           gave = true;
         }
         if (!gave) return false;
         it.respawnT = rs.ammo;
+        return true;
+      }
+      case ItemCode.Crate: {
+        // Chaos Crate: a random Overclock mod on the held weapon for 30 s.
+        this.giveMod(f, this.rng.int(0, MOD_COUNT - 1));
+        it.respawnT = t.overclock.respawn;
+        return true;
+      }
+      case ItemCode.Super: {
+        // Last Light: replaces the held weapon until fired.
+        f.owned |= 1 << WeaponId.LastLight;
+        f.ammo[WeaponId.LastLight] = 1;
+        f.lastWeapon = f.switchTo;
+        f.switchTo = WeaponId.LastLight;
+        f.weapon = WeaponId.LastLight;
+        f.switchT = 0;
+        weaponHolsterReset(f);
+        it.respawnT = Infinity;
+        this.emit(E.Super, f.id, -1, WeaponId.LastLight, 1, 0, f.s.x, f.s.y, f.s.z);
         return true;
       }
       case ItemCode.Powerup: {
@@ -530,7 +670,45 @@ export class CombatSystem {
       }
     }
     this.lastT = bestT;
+    // Enemies can shoot Last Light down: any shot crossing a warhead before it stops.
+    if (this.warheadsLive > 0 && ignore >= 0) this.shootWarheads(ox, oy, oz, dx, dy, dz, bestT, ignore);
     return best;
+  }
+
+  /** Number of warheads in flight (skips the check in the common case). */
+  warheadsLive = 0;
+
+  private shootWarheads(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far: number, shooter: number): void {
+    const sh = this.fighters[shooter];
+    for (const p of this.projectiles) {
+      if (!p.active || p.kind !== ProjKind.Warhead || p.owner === shooter) continue;
+      const owner = this.fighters[p.owner];
+      if (sh && owner && !this.enemies(sh, owner)) continue;
+      const tt = raySphere(ox, oy, oz, dx, dy, dz, p.x, p.y, p.z, 0.8);
+      if (tt < 0 || tt > far) continue;
+      p.active = false;
+      this.warheadsLive--;
+      if (owner) owner.warhead = -1;
+      this.emit(E.Super, shooter, p.owner, WeaponId.LastLight, 3, 0, p.x, p.y, p.z);
+    }
+  }
+
+  /**
+   * Time scale at a point from Chrono domes: slow domes multiply by slowFighters (or
+   * slowProjectiles), haste domes by haste. Overlapping domes multiply.
+   */
+  timeScaleAt(x: number, y: number, z: number, projectile: boolean): number {
+    let k = 1;
+    const m = this.t.mortar;
+    for (const a of this.areas) {
+      if (!a.active || (a.kind !== AreaKind.SlowDome && a.kind !== AreaKind.HasteDome)) continue;
+      const dx = x - a.x;
+      const dy = y - a.y;
+      const dz = z - a.z;
+      if (dx * dx + dy * dy + dz * dz > a.radius * a.radius) continue;
+      k *= a.kind === AreaKind.HasteDome ? m.haste : projectile ? m.slowProjectiles : m.slowFighters;
+    }
+    return k;
   }
 
   lastT = 0;
@@ -588,12 +766,34 @@ export class CombatSystem {
     p.mark = false;
     p.parried = false;
     p.serial = ++this.serial;
+    p.target = -1;
+    p.alt = false;
+    p.orbit = -1;
+    p.ang = 0;
+    p.slowed = false;
+    p.weapon = PROJ_WEAPON[kind] ?? 0;
+    // Overclock mods ride on the projectile from the moment it is fired.
+    const f = owner >= 0 ? this.fighters[owner] : undefined;
+    p.mod = f ? this.modsFor(f, p.weapon) : 0;
+    p.extraBounces = 0;
+    if (f && p.mod) {
+      const o = this.t.overclock;
+      if (p.mod & (1 << ModId.Rubber)) p.extraBounces += o.rubberBounces * this.modLevel(f, p.weapon, ModId.Rubber);
+      if (p.mod & (1 << ModId.Ricochet)) p.extraBounces += this.modLevel(f, p.weapon, ModId.Ricochet);
+    }
+    if (kind === ProjKind.Warhead) this.warheadsLive++;
     return p;
   }
 
   /** Projectile radius for collision with the level (inflates the ray test). */
   projRadius(kind: ProjKind): number {
-    return kind === ProjKind.Saw ? 0.25 : kind === ProjKind.Orb ? 0.35 : kind === ProjKind.Shard ? 0.12 : 0.1;
+    return kind === ProjKind.Saw ? 0.25 : kind === ProjKind.Orb || kind === ProjKind.Knot ? 0.35 : kind === ProjKind.Shard ? 0.12 : kind === ProjKind.Warhead ? 0.5 : kind === ProjKind.Grenade ? 0.2 : kind === ProjKind.Rocket ? 0.15 : 0.1;
+  }
+
+  /** Radius including the Giant Projectiles mod. */
+  private radiusOf(p: Projectile): number {
+    const r = this.projRadius(p.kind);
+    return p.mod & (1 << ModId.Giant) ? r * this.t.overclock.giantScale : r;
   }
 
   /**
@@ -604,7 +804,8 @@ export class CombatSystem {
    */
   private stepProjectiles(dt: number): void {
     const t = this.t;
-    for (const p of this.projectiles) {
+    for (let pi = 0; pi < this.projectiles.length; pi++) {
+      const p = this.projectiles[pi]!;
       if (!p.active) continue;
       p.px = p.x;
       p.py = p.y;
@@ -615,14 +816,42 @@ export class CombatSystem {
         continue;
       }
       if (p.stuck) continue;
-      if (p.kind === ProjKind.Saw && p.bounces >= t.buzzhound.homeAfter) this.home(p, dt);
+      if (p.orbit >= 0) {
+        this.orbitKnot(p, dt);
+        continue;
+      }
+      if (p.kind === ProjKind.Rocket && p.alt) {
+        this.orbitOwner(p, dt);
+        continue;
+      }
+      if (p.kind === ProjKind.Saw && p.bounces >= t.buzzhound.homeAfter) this.home(p, dt, t.buzzhound.homeRange, t.buzzhound.homeTurn);
+      else if (p.kind === ProjKind.Rocket && p.target >= 0) this.homeOn(p, this.fighters[p.target]!, dt, t.swarm.rocketTurn);
+      else if (p.mod & (1 << ModId.Homing)) this.home(p, dt, t.overclock.homingRange, 4);
       if (p.kind === ProjKind.Shard) p.vy -= this.mt.gravity * 0.35 * dt;
+      else if (p.kind === ProjKind.Knot) p.vy -= this.mt.gravity * this.controller.gravityScale * t.knot.gravity * dt;
+      else if (p.kind === ProjKind.Grenade) p.vy -= this.mt.gravity * this.controller.gravityScale * dt;
+      if (this.singularities > 0) this.bend(p, dt);
+      // Chrono domes: projectiles inside move at 25% (slow) or 130% (haste). A rocket
+      // leaving a slow dome exits at triple speed (the signature trick).
+      let k = 1;
+      if (this.domes > 0) {
+        k = this.timeScaleAt(p.x, p.y, p.z, true);
+        const inSlow = k < 1;
+        if (p.slowed && !inSlow && p.kind === ProjKind.Rocket) {
+          p.vx *= t.mortar.exitBoost;
+          p.vy *= t.mortar.exitBoost;
+          p.vz *= t.mortar.exitBoost;
+          p.life = Math.max(p.life, 2);
+        }
+        p.slowed = inSlow;
+      }
+      if (p.kind === ProjKind.Saw && this.singularities > 0 && this.captureSaw(p, pi)) continue;
       const sp = Math.hypot(p.vx, p.vy, p.vz);
       if (sp < 1e-6) continue;
-      let remaining = sp * dt;
+      let remaining = sp * dt * k;
       // Up to three bounces in one tick.
       for (let iter = 0; iter < 3 && remaining > 1e-6 && p.active; iter++) {
-        const r = this.projRadius(p.kind);
+        const r = this.radiusOf(p);
         const vl = Math.hypot(p.vx, p.vy, p.vz);
         const ndx = p.vx / vl;
         const ndy = p.vy / vl;
@@ -634,6 +863,7 @@ export class CombatSystem {
         // A projectile can hit its owner only after it has bounced or been parried.
         const ignore = p.bounces > 0 || p.parried ? -1 : p.owner;
         const fid = this.traceFighters(p.x, p.y, p.z, ndx, ndy, ndz, Math.min(remaining, wallT), ignore, r);
+        if (!p.active) break; // a warhead shot down by this very trace
         if (fid >= 0) {
           const tt = this.lastT;
           p.x += ndx * tt;
@@ -648,6 +878,13 @@ export class CombatSystem {
           p.y += ndy * tt;
           p.z += ndz * tt;
           remaining -= tt;
+          // Rubber / Ricochet: anything bounces a few extra times before it acts.
+          if (p.extraBounces > 0 && p.kind !== ProjKind.Saw && p.kind !== ProjKind.Shard && p.kind !== ProjKind.Warhead) {
+            p.extraBounces--;
+            this.reflect(p, wnx, wny, wnz, 1);
+            this.emit(E.Bounce, p.owner, -1, p.weapon, p.bounces, 0, p.x, p.y, p.z, wnx, wny, wnz);
+            continue;
+          }
           this.projectileHitWorld(p, wnx, wny, wnz);
           continue;
         }
@@ -656,7 +893,30 @@ export class CombatSystem {
         p.z += ndz * remaining;
         remaining = 0;
       }
-      if (p.active && p.y < this.level.killY - 20) p.active = false;
+      if (p.active && p.y < this.level.killY - 20) this.deactivate(p);
+    }
+  }
+
+  /** Reflect a projectile's velocity off a surface: v' = (v - 2 (v.n) n) * k. */
+  private reflect(p: Projectile, nx: number, ny: number, nz: number, k: number): void {
+    const vn = p.vx * nx + p.vy * ny + p.vz * nz;
+    p.vx = (p.vx - 2 * vn * nx) * k;
+    p.vy = (p.vy - 2 * vn * ny) * k;
+    p.vz = (p.vz - 2 * vn * nz) * k;
+    p.x += nx * 0.02;
+    p.y += ny * 0.02;
+    p.z += nz * 0.02;
+    p.bounces++;
+  }
+
+  /** Deactivate a projectile, keeping the warhead count right. */
+  deactivate(p: Projectile): void {
+    if (!p.active) return;
+    p.active = false;
+    if (p.kind === ProjKind.Warhead) {
+      this.warheadsLive--;
+      const o = this.fighters[p.owner];
+      if (o && o.warhead >= 0 && this.projectiles[o.warhead] === p) o.warhead = -1;
     }
   }
 
@@ -689,6 +949,21 @@ export class CombatSystem {
         // Shards are harmless to fighters; they stop on them and drop.
         p.vx = p.vz = 0;
         return;
+      case ProjKind.Knot:
+        this.damage(o, p.owner, t.knot.directDamage, WeaponId.GravityKnot, 0, dx * 2, 1, dz * 2);
+        this.openKnot(p);
+        return;
+      case ProjKind.Rocket:
+        this.damage(o, p.owner, t.swarm.rocketDamage, WeaponId.SwarmHive, this.isHead(o, p.y) ? EventFlag.Head : 0);
+        this.explodeRocket(p, o.id);
+        return;
+      case ProjKind.Grenade:
+        this.damage(o, p.owner, t.mortar.directDamage, WeaponId.ChronoMortar, 0, dx * 3, 1, dz * 3);
+        this.openDome(p);
+        return;
+      case ProjKind.Warhead:
+        explodeWarhead(this, p);
+        return;
     }
   }
 
@@ -700,21 +975,13 @@ export class CombatSystem {
         p.active = false;
         return;
       case ProjKind.Saw: {
-        if (p.bounces >= t.buzzhound.bounces) {
+        if (p.bounces >= t.buzzhound.bounces + p.extraBounces) {
           this.emit(E.Impact, p.owner, -1, WeaponId.Buzzhound, 0, 0, p.x, p.y, p.z, nx, ny, nz);
           p.active = false;
           return;
         }
         // Reflect: v' = v - 2 (v.n) n, then speed up.
-        const vn = p.vx * nx + p.vy * ny + p.vz * nz;
-        const k = t.buzzhound.bounceSpeedup;
-        p.vx = (p.vx - 2 * vn * nx) * k;
-        p.vy = (p.vy - 2 * vn * ny) * k;
-        p.vz = (p.vz - 2 * vn * nz) * k;
-        p.x += nx * 0.02;
-        p.y += ny * 0.02;
-        p.z += nz * 0.02;
-        p.bounces++;
+        this.reflect(p, nx, ny, nz, t.buzzhound.bounceSpeedup);
         p.damage += t.buzzhound.bounceDamage;
         this.emit(E.Bounce, p.owner, -1, WeaponId.Buzzhound, p.bounces, 0, p.x, p.y, p.z, nx, ny, nz);
         return;
@@ -730,15 +997,217 @@ export class CombatSystem {
         p.z += nz * 0.05;
         this.emit(E.Impact, p.owner, -1, WeaponId.PrismRail, 1, 0, p.x, p.y, p.z, nx, ny, nz);
         return;
+      case ProjKind.Knot:
+        p.x += nx * 0.3;
+        p.y += ny * 0.3;
+        p.z += nz * 0.3;
+        this.openKnot(p);
+        return;
+      case ProjKind.Rocket:
+        this.explodeRocket(p, -1);
+        return;
+      case ProjKind.Grenade:
+        // Grenades skid on floors and bounce off walls, then open on the next floor touch.
+        if (ny > 0.6 && p.bounces > 0) {
+          p.y += 0.2;
+          this.openDome(p);
+          return;
+        }
+        this.reflect(p, nx, ny, nz, 0.45);
+        this.emit(E.Bounce, p.owner, -1, WeaponId.ChronoMortar, p.bounces, 0, p.x, p.y, p.z, nx, ny, nz);
+        return;
+      case ProjKind.Warhead:
+        explodeWarhead(this, p);
+        return;
     }
   }
 
-  /** Buzzhound homing: after the third bounce, steer toward the nearest enemy within range. */
-  private home(p: Projectile, dt: number): void {
-    const t = this.t.buzzhound;
+  // ---- Gravity Knot -----------------------------------------------------------------
+
+  /** Active singularities and domes (skip the per-projectile checks when there are none). */
+  singularities = 0;
+  domes = 0;
+
+  /** A knot lands (or its fuse runs out): it becomes a singularity for `life` seconds. */
+  openKnot(p: Projectile): void {
+    const k = this.t.knot;
+    this.deactivate(p);
+    this.spawnArea(p.owner, p.x, p.y, p.z, k.radius, k.life, k.coreDps, AreaKind.Singularity);
+    this.emit(E.Knot, p.owner, -1, WeaponId.GravityKnot, 1, 0, p.x, p.y, p.z);
+  }
+
+  /** Alt fire: detonate the owner's newest singularity as a repulse blast. */
+  repulse(owner: number): boolean {
+    const k = this.t.knot;
+    let best: AreaEffect | null = null;
+    for (const a of this.areas) if (a.active && a.kind === AreaKind.Singularity && a.owner === owner && (!best || a.age < best.age)) best = a;
+    // A knot still in flight opens and repulses at once.
+    if (!best) {
+      for (const p of this.projectiles) {
+        if (p.active && p.kind === ProjKind.Knot && p.owner === owner) {
+          this.deactivate(p);
+          this.repulseAt(owner, p.x, p.y, p.z);
+          return true;
+        }
+      }
+      return false;
+    }
+    this.closeArea(best, false);
+    this.repulseAt(owner, best.x, best.y, best.z);
+    void k;
+    return true;
+  }
+
+  private repulseAt(owner: number, x: number, y: number, z: number): void {
+    const k = this.t.knot;
+    this.splash(x, y, z, k.repulseRadius, k.repulseDamage, owner, WeaponId.GravityKnot, k.repulseKnock);
+    this.emit(E.Knot, owner, -1, WeaponId.GravityKnot, 3, 0, x, y, z);
+  }
+
+  /** Bend projectiles toward singularities: acceleration ~ bend * speed toward the core. */
+  private bend(p: Projectile, dt: number): void {
+    if (p.kind === ProjKind.Warhead || p.kind === ProjKind.Knot) return;
+    const kb = this.t.knot.projectileBend;
+    for (const a of this.areas) {
+      if (!a.active || a.kind !== AreaKind.Singularity) continue;
+      const dx = a.x - p.x;
+      const dy = a.y - p.y;
+      const dz = a.z - p.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > a.radius || d < 0.3) continue;
+      const sp = Math.hypot(p.vx, p.vy, p.vz);
+      const g = (kb * sp * (1 - d / a.radius) * dt) / d;
+      p.vx += dx * g;
+      p.vy += dy * g;
+      p.vz += dz * g;
+    }
+  }
+
+  /** The signature trick: a saw entering a knot is captured and orbits it as a buzzsaw ring. */
+  private captureSaw(p: Projectile, pi: number): boolean {
+    void pi;
+    const k = this.t.knot;
+    for (let i = 0; i < this.areas.length; i++) {
+      const a = this.areas[i]!;
+      if (!a.active || a.kind !== AreaKind.Singularity) continue;
+      const dx = p.x - a.x;
+      const dz = p.z - a.z;
+      if (Math.hypot(dx, p.y - a.y, dz) > k.orbitRadius + 0.8) continue;
+      p.orbit = i;
+      p.ang = Math.atan2(dz, dx);
+      p.life = Math.max(p.life, a.t + 0.5);
+      this.emit(E.Bounce, p.owner, -1, WeaponId.GravityKnot, 9, 0, p.x, p.y, p.z);
+      return true;
+    }
+    return false;
+  }
+
+  /** Orbiting saw: ride a ring around the knot, cutting anyone it touches. */
+  private orbitKnot(p: Projectile, dt: number): void {
+    const k = this.t.knot;
+    const a = this.areas[p.orbit]!;
+    if (!a.active || a.kind !== AreaKind.Singularity) {
+      // The knot closed: fling the saw outward along its tangent.
+      const sp = this.t.buzzhound.speed;
+      p.vx = -Math.sin(p.ang) * sp;
+      p.vz = Math.cos(p.ang) * sp;
+      p.vy = 0;
+      p.orbit = -1;
+      return;
+    }
+    p.ang += k.orbitSpeed * dt;
+    p.x = a.x + Math.cos(p.ang) * k.orbitRadius;
+    p.z = a.z + Math.sin(p.ang) * k.orbitRadius;
+    p.y = a.y;
+    for (const o of this.fighters) {
+      if (!o.alive || o.id === p.owner) continue;
+      const d = Math.hypot(o.s.x - p.x, o.s.z - p.z);
+      if (d > this.t.hitRadius + 0.3 || p.y < o.s.y || p.y > o.s.y + o.s.height) continue;
+      this.damage(o, p.owner, p.damage * 2 * dt * 4, WeaponId.Buzzhound, 0, 0, 0.5, 0);
+    }
+  }
+
+  // ---- Swarm Hive -------------------------------------------------------------------
+
+  /** Orbiting shield rocket: circles its owner and blocks enemy projectiles it touches. */
+  private orbitOwner(p: Projectile, dt: number): void {
+    const sw = this.t.swarm;
+    const o = this.fighters[p.owner]!;
+    if (!o.alive) {
+      this.deactivate(p);
+      return;
+    }
+    p.ang += sw.orbitSpeed * dt;
+    p.x = o.s.x + Math.cos(p.ang) * sw.orbitRadius;
+    p.z = o.s.z + Math.sin(p.ang) * sw.orbitRadius;
+    p.y = o.s.y + 1.2;
+    p.life = Math.max(p.life, 1);
+    for (const q of this.projectiles) {
+      if (!q.active || q === p || q.owner === p.owner || q.stuck || q.kind === ProjKind.Warhead) continue;
+      if (Math.hypot(q.x - p.x, q.y - p.y, q.z - p.z) > 0.7) continue;
+      q.active = false;
+      this.emit(E.Block, p.owner, q.owner, WeaponId.SwarmHive, q.kind, 0, q.x, q.y, q.z);
+      this.explodeRocket(p, -1);
+      return;
+    }
+  }
+
+  explodeRocket(p: Projectile, direct: number): void {
+    const sw = this.t.swarm;
+    this.deactivate(p);
+    this.splash(p.x, p.y, p.z, sw.splashRadius, sw.splashDamage, p.owner, WeaponId.SwarmHive, sw.knock, direct);
+    this.emit(E.Impact, p.owner, -1, WeaponId.SwarmHive, 0, 0, p.x, p.y, p.z);
+  }
+
+  private homeOn(p: Projectile, o: Fighter, dt: number, turn: number): void {
+    if (!o.alive) {
+      p.target = -1;
+      return;
+    }
+    const tx = o.s.x - p.x;
+    const ty = o.s.y + o.s.height * 0.5 - p.y;
+    const tz = o.s.z - p.z;
+    this.steer(p, tx, ty, tz, Math.min(1, turn * dt));
+  }
+
+  private steer(p: Projectile, tx: number, ty: number, tz: number, k: number): void {
+    const d = Math.hypot(tx, ty, tz) || 1;
+    const sp = Math.hypot(p.vx, p.vy, p.vz);
+    let vx = p.vx / sp + (tx / d - p.vx / sp) * k;
+    let vy = p.vy / sp + (ty / d - p.vy / sp) * k;
+    let vz = p.vz / sp + (tz / d - p.vz / sp) * k;
+    const l = Math.hypot(vx, vy, vz) || 1;
+    vx /= l;
+    vy /= l;
+    vz /= l;
+    p.vx = vx * sp;
+    p.vy = vy * sp;
+    p.vz = vz * sp;
+  }
+
+  // ---- Chrono Mortar ----------------------------------------------------------------
+
+  openDome(p: Projectile): void {
+    const m = this.t.mortar;
+    this.deactivate(p);
+    // At most maxDomes per owner: the oldest closes.
+    let count = 0;
+    let oldest: AreaEffect | null = null;
+    for (const a of this.areas) {
+      if (!a.active || a.owner !== p.owner || (a.kind !== AreaKind.SlowDome && a.kind !== AreaKind.HasteDome)) continue;
+      count++;
+      if (!oldest || a.age > oldest.age) oldest = a;
+    }
+    if (count >= m.maxDomes && oldest) this.closeArea(oldest, false);
+    this.spawnArea(p.owner, p.x, p.y, p.z, m.domeRadius, m.domeTime, 0, p.alt ? AreaKind.HasteDome : AreaKind.SlowDome);
+    this.emit(E.Dome, p.owner, -1, WeaponId.ChronoMortar, p.alt ? 1 : 0, 0, p.x, p.y, p.z);
+  }
+
+  /** Homing (Buzzhound after the third bounce, Homing mod): steer to the nearest enemy in range. */
+  private home(p: Projectile, dt: number, range: number, turn: number): void {
     const owner = p.owner >= 0 ? this.fighters[p.owner]! : null;
     let best: Fighter | null = null;
-    let bestD = t.homeRange;
+    let bestD = range;
     for (const o of this.fighters) {
       if (!o.alive || (owner && !this.enemies(owner, o))) continue;
       const d = Math.hypot(o.s.x - p.x, o.s.y + o.s.height * 0.5 - p.y, o.s.z - p.z);
@@ -748,22 +1217,8 @@ export class CombatSystem {
       }
     }
     if (!best) return;
-    const sp = Math.hypot(p.vx, p.vy, p.vz);
-    const tx = (best.s.x - p.x) / bestD;
-    const ty = (best.s.y + best.s.height * 0.5 - p.y) / bestD;
-    const tz = (best.s.z - p.z) / bestD;
-    // Turn the velocity toward the target at homeTurn rad/s-ish (blend, then renormalise).
-    const k = Math.min(1, t.homeTurn * dt);
-    let vx = p.vx / sp + (tx - p.vx / sp) * k;
-    let vy = p.vy / sp + (ty - p.vy / sp) * k;
-    let vz = p.vz / sp + (tz - p.vz / sp) * k;
-    const l = Math.hypot(vx, vy, vz) || 1;
-    vx /= l;
-    vy /= l;
-    vz /= l;
-    p.vx = vx * sp;
-    p.vy = vy * sp;
-    p.vz = vz * sp;
+    // Turn the velocity toward the target at `turn` per second (blend, then renormalise).
+    this.steer(p, best.s.x - p.x, best.s.y + best.s.height * 0.5 - p.y, best.s.z - p.z, Math.min(1, turn * dt));
   }
 
   explodeOrb(p: Projectile): void {
@@ -774,30 +1229,93 @@ export class CombatSystem {
   }
 
   private expire(p: Projectile): void {
-    if (p.kind === ProjKind.Orb) {
-      this.explodeOrb(p);
-      return;
-    }
-    p.active = false;
+    if (p.kind === ProjKind.Orb) this.explodeOrb(p);
+    else if (p.kind === ProjKind.Knot) this.openKnot(p);
+    else if (p.kind === ProjKind.Grenade) this.openDome(p);
+    else if (p.kind === ProjKind.Rocket) this.explodeRocket(p, -1);
+    else if (p.kind === ProjKind.Warhead) explodeWarhead(this, p);
+    else this.deactivate(p);
   }
 
   // =====================================================================================
   // Area effects (Overload storm)
 
-  spawnArea(owner: number, x: number, y: number, z: number, radius: number, time: number, dps: number): void {
+  spawnArea(owner: number, x: number, y: number, z: number, radius: number, time: number, dps: number, kind: AreaKind = AreaKind.Storm): void {
     for (const a of this.areas) {
       if (a.active) continue;
-      Object.assign(a, { active: true, owner, x, y, z, radius, t: time, dps });
+      a.active = true;
+      a.kind = kind;
+      a.age = 0;
+      a.owner = owner;
+      a.x = x;
+      a.y = y;
+      a.z = z;
+      a.radius = radius;
+      a.t = time;
+      a.dps = dps;
+      if (kind === AreaKind.Singularity) this.singularities++;
+      else if (kind === AreaKind.SlowDome || kind === AreaKind.HasteDome) this.domes++;
       return;
     }
   }
 
+  /** End an area. A singularity that runs its course collapses with a burst. */
+  closeArea(a: AreaEffect, natural: boolean): void {
+    if (!a.active) return;
+    a.active = false;
+    if (a.kind === AreaKind.Singularity) {
+      this.singularities--;
+      if (natural) {
+        const k = this.t.knot;
+        this.splash(a.x, a.y, a.z, k.collapseRadius, k.collapseDamage, a.owner, WeaponId.GravityKnot, -6);
+        this.emit(E.Knot, a.owner, -1, WeaponId.GravityKnot, 2, 0, a.x, a.y, a.z);
+      }
+      // Pulled pickups drift home.
+      for (const it of this.items) {
+        if (it.hx === undefined) continue;
+        it.x = it.hx;
+        it.y = it.hy!;
+        it.z = it.hz!;
+      }
+    } else if (a.kind === AreaKind.SlowDome || a.kind === AreaKind.HasteDome) this.domes--;
+  }
+
   private stepAreas(dt: number): void {
+    const kn = this.t.knot;
     for (const a of this.areas) {
       if (!a.active) continue;
       a.t -= dt;
+      a.age += dt;
       if (a.t <= 0) {
-        a.active = false;
+        this.closeArea(a, true);
+        continue;
+      }
+      if (a.kind === AreaKind.SlowDome || a.kind === AreaKind.HasteDome) continue;
+      if (a.kind === AreaKind.Singularity) {
+        // Pull: acceleration toward the core, `pull` at the rim rising to 2x at the core,
+        // applied as a velocity change. The core cuts at coreDps.
+        for (const o of this.fighters) {
+          if (!o.alive) continue;
+          const dx = a.x - o.s.x;
+          const dy = a.y - (o.s.y + o.s.height * 0.5);
+          const dz = a.z - o.s.z;
+          const d = Math.hypot(dx, dy, dz);
+          if (d > a.radius || d < 1e-3) continue;
+          const acc = kn.pull * (2 - d / a.radius) * dt;
+          this.controller.impulse(o.s, (dx / d) * acc, (dy / d) * acc + (o.s.grounded ? 0 : this.mt.gravity * 0.5 * dt), (dz / d) * acc);
+          if (d < kn.coreRadius + this.t.hitRadius) this.damage(o, a.owner, a.dps * dt, WeaponId.GravityKnot);
+        }
+        // Pickups drift toward the core.
+        for (const it of this.items) {
+          if (it.respawnT > 0) continue;
+          const dx = a.x - it.x;
+          const dz = a.z - it.z;
+          const d = Math.hypot(dx, dz);
+          if (d > a.radius || d < 0.5) continue;
+          const step = Math.min(d - 0.5, kn.itemPull * dt);
+          it.x += (dx / d) * step;
+          it.z += (dz / d) * step;
+        }
         continue;
       }
       for (const o of this.fighters) {
@@ -835,7 +1353,19 @@ export class CombatSystem {
   }
 }
 
-/** Runtime item from a generator ItemDef. Generator weapon slots 1-6 map to weapon ids;
+/** Weapon credited for each projectile kind. */
+const PROJ_WEAPON: Record<number, number> = {
+  [ProjKind.Bolt]: WeaponId.Tally,
+  [ProjKind.Saw]: WeaponId.Buzzhound,
+  [ProjKind.Orb]: WeaponId.ArcLance,
+  [ProjKind.Shard]: WeaponId.PrismRail,
+  [ProjKind.Knot]: WeaponId.GravityKnot,
+  [ProjKind.Rocket]: WeaponId.SwarmHive,
+  [ProjKind.Grenade]: WeaponId.ChronoMortar,
+  [ProjKind.Warhead]: WeaponId.LastLight,
+};
+
+/** Runtime item from a generator ItemDef. The generator's weapon slot is the weapon id;
  * slot 1 (the Gauntlet everyone spawns with) becomes a Tally Pistol (Twin Tally). */
 export function itemFromDef(d: ItemDef): ItemState {
   const code =

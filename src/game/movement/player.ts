@@ -87,6 +87,8 @@ export interface PlayerState {
   mantleExit: number;
 
   harpoon: boolean;
+  /** The Magnet Harpoon weapon holds the rope (combat sets and clears it). */
+  hookHeld: boolean;
   hax: number;
   hay: number;
   haz: number;
@@ -164,6 +166,7 @@ export function makePlayerState(level: LevelDef, t: MovementTunables): PlayerSta
     mtz: 0,
     mantleExit: 0,
     harpoon: false,
+    hookHeld: false,
     hax: 0,
     hay: 0,
     haz: 0,
@@ -895,7 +898,7 @@ export class PlayerController {
 
   private updateHarpoon(s: PlayerState, f: InputFrame, dt: number): void {
     const t = this.t;
-    const held = this.harpoonOnFire && isHeld(f, Action.Fire);
+    const held = (this.harpoonOnFire && isHeld(f, Action.Fire)) || s.hookHeld;
     if (!s.harpoon) {
       if (!this.harpoonOnFire) return;
       if (wasPressed(f, Action.Fire)) this.attachHarpoon(s);
@@ -937,6 +940,18 @@ export class PlayerController {
       s.coyote = false;
       if (s.sliding) this.endSlide(s);
     }
+  }
+
+  /** Magnet Harpoon weapon: attach (anchor in the aim cone, else a surface). */
+  grapple(s: PlayerState): boolean {
+    this.attachHarpoon(s);
+    return s.harpoon;
+  }
+
+  /** Magnet Harpoon weapon: let go (slingshot if moving fast in the air). */
+  ungrapple(s: PlayerState): void {
+    s.hookHeld = false;
+    this.releaseHarpoon(s);
   }
 
   private attachHarpoon(s: PlayerState): void {
@@ -986,6 +1001,7 @@ export class PlayerController {
   private releaseHarpoon(s: PlayerState): void {
     if (!s.harpoon) return;
     s.harpoon = false;
+    s.hookHeld = false;
     const sp = Math.hypot(s.vx, s.vy, s.vz);
     if (sp > 10 && !s.grounded) {
       const k = Math.min(this.t.harpoonSlingshot, 35 / sp);
