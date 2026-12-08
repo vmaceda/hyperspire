@@ -16,7 +16,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e": "playwright test --trace off",
-    "seeds": "tsx tools/seed-batch.ts"
+    "seeds": "tsx tools/seed-batch.ts",
+    "bench:bots": "tsx tools/bot-bench.ts"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",

@@ -4,8 +4,9 @@
  *
  * Without a match setup (Movement Lab, movement tests) it is the Phase 1 movement
  * sandbox: one player, Fire drives the harpoon. With a match setup (generated maps)
- * it runs combat: the player is fighter 0, target drones are fighters 1..n, and every
- * fighter goes through the same movement controller and weapon code.
+ * it runs an arena match: the player is fighter 0 and bots are fighters 1..n; every
+ * fighter goes through the same movement controller and weapon code, and the Match
+ * (modes, limits, Hype) steps after combat.
  */
 import { buildLevelGeometry, type LevelDef } from '../world/level';
 import { CollisionWorld } from '../world/collision';
@@ -17,20 +18,70 @@ import type { FlyerTunables } from '../core/config';
 import { CombatSystem, type CombatSetup } from './combat/combat';
 import type { CombatTunables } from './combat/config';
 import type { Fighter } from './combat/types';
-import { DRONE_NAMES, DroneBrain, DroneNav, type DroneTunables } from '../ai/drone';
+import { BotBrain, planGap, type BotTunables } from '../ai/bot';
+import { NavEdgeKind } from '../world/gen/types';
+import { BotNav } from '../ai/botNav';
+import { EXTRA_BOTS, PERSONALITIES, type Personality } from '../ai/personalities';
 import type { NavGraph } from '../world/nav/navGraph';
+import type { ModeId } from '../world/gen/types';
 import { RngRoot } from '../core/rng';
+import { Match, MatchPhase, type MatchTunables } from './match';
+
+/** One bot seat, for benches and tests that pick the line-up themselves. */
+export interface Seat {
+  tier: number;
+  /** Index into PERSONALITIES. */
+  personality: number;
+  name?: string;
+  team?: number;
+}
 
 export interface MatchSetup extends CombatSetup {
   combatTunables: CombatTunables;
-  drones: DroneTunables;
-  /** Nav graph for drone pathing (null: drones hold position). */
+  bots: BotTunables;
+  match: MatchTunables;
+  mode: ModeId;
+  /** Player count from the map blueprint (bots = players - 1 unless overridden). */
+  players: number;
+  /** Nav graph for bot pathing (null: bots hold position). */
   nav: NavGraph | null;
-  /** Nodes drones roam between (items and spawns). */
+  /** Nodes bots roam between (items and spawns). */
   goals: number[];
-  /** Seeds the drones' decisions. */
+  /** Seeds the bots' decisions and the roster. */
   seed: string;
   playerName?: string;
+  /** Headless: no human seat; every fighter is a bot (benches and tests). */
+  noPlayer?: boolean;
+  /** Explicit line-up instead of the seeded roster. */
+  seats?: Seat[];
+}
+
+/** How many bots a match gets: explicit count, else Duel 1, else the map's players - 1. */
+export function botCount(setup: Pick<MatchSetup, 'bots' | 'mode' | 'players'>): number {
+  if (setup.bots.count >= 0) return Math.min(11, setup.bots.count);
+  if (setup.mode === 'duel') return 1;
+  return Math.max(1, Math.min(11, setup.players - 1));
+}
+
+/** The seeded roster: a shuffle of the eight personalities, then the three extras. */
+export function roster(seed: string, n: number, tier: number, mixed: boolean, team: boolean): Seat[] {
+  const rng = new RngRoot(`${seed}|roster`, 1).stream('order');
+  const order = PERSONALITIES.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = rng.int(0, i);
+    [order[i], order[j]] = [order[j]!, order[i]!];
+  }
+  const spread = [0, -1, 1, -2, 2, 0, -1, 1, -2, 2, 0];
+  const seats: Seat[] = [];
+  for (let i = 0; i < n; i++) {
+    const extra = i >= PERSONALITIES.length ? EXTRA_BOTS[i - PERSONALITIES.length] : undefined;
+    const pi = extra ? extra.personality : order[i]!;
+    const seat: Seat = { tier: Math.max(1, Math.min(8, tier + (mixed ? spread[i]! : 0))), personality: pi, name: extra ? extra.name : PERSONALITIES[pi]!.name };
+    // Team Frenzy: the player is on team 0; bots alternate starting with team 1.
+    if (team) seat.team = (i + 1) % 2;
+    seats.push(seat);
+  }
+  return seats;
 }
 
 export class GameSim {
@@ -44,9 +95,14 @@ export class GameSim {
   noclip = false;
   readonly flyer = new DebugFlyer(makeFlyerState());
   readonly combat: CombatSystem | null = null;
-  readonly brains: DroneBrain[] = [];
+  readonly matchState: Match | null = null;
+  readonly brains: BotBrain[] = [];
+  readonly botNav: BotNav | null = null;
+  /** Fighter index of each brain (brains[i] drives fighters[brainOf[i]]). */
+  private readonly brainOf: number[] = [];
   private readonly frames: InputFrame[] = [];
   private readonly idle = emptyFrame();
+  private readonly lookOnly = emptyFrame();
 
   constructor(
     readonly level: LevelDef,
@@ -58,43 +114,102 @@ export class GameSim {
     this.controller = new PlayerController(this.world, level, tunables);
     this.player = makePlayerState(level, tunables);
     this.prev = { ...this.player };
-    if (match) {
-      const combat = new CombatSystem(this.world, this.controller, level, match.combatTunables, tunables, match);
-      this.combat = combat;
+    if (!match) return;
+
+    const combat = new CombatSystem(this.world, this.controller, level, match.combatTunables, tunables, match);
+    this.combat = combat;
+    const nav = match.nav && match.goals.length ? new BotNav(match.nav, match.goals, level.zones, level.pads) : null;
+    this.botNav = nav;
+    if (nav) {
+      // Plan every gap edge once (which technique lands it); unlandable ones are skipped.
+      const g = nav.nav;
+      for (let e = 0; e < g.cost.length; e++) {
+        if (g.edges[e * 3 + 2] !== NavEdgeKind.Gap) continue;
+        const a = g.edges[e * 3]!;
+        const b = g.edges[e * 3 + 1]!;
+        nav.gapPlan.set(a * 1048576 + b, planGap(combat, nav, a, b));
+      }
+    }
+    const itemNodes = match.items.map((it) => it.node);
+    const root = new RngRoot(`${match.seed}|bots`, 1);
+    const seats = match.seats ?? roster(match.seed, botCount(match), match.bots.tier, match.bots.mixedTiers, match.team);
+    if (!match.noPlayer) {
       const me = combat.addFighter(match.playerName ?? 'YOU', match.team ? 0 : -1, false, this.player);
       this.prev = me.prev;
-      combat.respawn(me);
-      const nav = match.nav && match.goals.length ? new DroneNav(match.nav, match.goals, level.zones) : null;
-      const root = new RngRoot(`${match.seed}|drones`, 1);
-      const n = Math.min(match.drones.count, DRONE_NAMES.length);
-      for (let i = 0; i < n; i++) {
-        const team = match.team ? (i + 1) % 2 : -1;
-        const f = combat.addFighter(DRONE_NAMES[i]!, team, true, makePlayerState(level, tunables));
-        combat.respawn(f);
-        this.brains.push(new DroneBrain(f, root.fork('drone', i), nav, match.drones));
-      }
-      for (let i = 0; i < combat.fighters.length; i++) this.frames.push(emptyFrame());
-      // Clear the respawn events from setup so the first frame does not announce them.
-      combat.eventCount = 0;
     }
+    seats.forEach((seat, i) => {
+      const pers: Personality = PERSONALITIES[seat.personality]!;
+      const s = match.noPlayer && i === 0 ? this.player : makePlayerState(level, tunables);
+      const team = match.team ? (seat.team ?? (i + 1) % 2) : -1;
+      const f = combat.addFighter(seat.name ?? pers.name, team, true, s);
+      if (match.noPlayer && i === 0) this.prev = f.prev;
+      this.brains.push(new BotBrain(f, pers, seat.tier, root.fork('bot', i), nav, match.bots, itemNodes));
+      this.brainOf.push(f.id);
+    });
+    for (const f of combat.fighters) combat.respawn(f);
+    for (let i = 0; i < combat.fighters.length; i++) this.frames.push(emptyFrame());
+
+    // Supply Drop spots: item spots nearest the middle of the map.
+    const items = match.items;
+    let cx = 0;
+    let cz = 0;
+    for (const it of items) {
+      cx += it.pos[0] / Math.max(1, items.length);
+      cz += it.pos[2] / Math.max(1, items.length);
+    }
+    const spots = items
+      .map((it) => [it.pos[0], it.pos[1], it.pos[2]] as [number, number, number])
+      .sort((a, b) => Math.hypot(a[0] - cx, a[2] - cz) - Math.hypot(b[0] - cx, b[2] - cz))
+      .slice(0, 2);
+    this.matchState = new Match(match.mode, match.team, match.match, new RngRoot(`${match.seed}|match`, 1).stream('hype'), this.controller, spots);
+    // Clear the setup's respawn events so the first frame does not announce them.
+    combat.eventCount = 0;
   }
 
   get fighters(): Fighter[] {
     return this.combat ? this.combat.fighters : [];
   }
 
+  /** The local player's fighter (null in sandbox or headless matches). */
   get me(): Fighter | null {
-    return this.combat ? this.combat.fighters[0]! : null;
+    return this.combat && !this.match?.noPlayer ? this.combat.fighters[0]! : null;
   }
 
   step(f: InputFrame, dt: number): void {
     this.tick++;
-    if (this.combat) {
-      const c = this.combat;
+    const c = this.combat;
+    const m = this.matchState;
+    if (c && m) {
       if (this.noclip) this.flyer.step(f, dt, this.flyerTunables);
-      this.frames[0] = this.noclip ? this.idle : f;
-      for (let i = 0; i < this.brains.length; i++) this.brains[i]!.think(c, this.frames[i + 1]!, dt);
+      if (m.phase === MatchPhase.Over) {
+        // Results screen: the world holds still.
+        c.eventCount = 0;
+        m.step(c, dt);
+        return;
+      }
+      const warm = m.phase === MatchPhase.Warmup;
+      if (!this.match!.noPlayer) {
+        if (this.noclip) this.frames[0] = this.idle;
+        else if (warm) {
+          // Countdown: look around, but nobody moves or shoots yet.
+          this.lookOnly.lookYaw = f.lookYaw;
+          this.lookOnly.lookPitch = f.lookPitch;
+          this.lookOnly.device = f.device;
+          this.frames[0] = this.lookOnly;
+        } else this.frames[0] = f;
+      }
+      for (let i = 0; i < this.brains.length; i++) {
+        const fr = this.frames[this.brainOf[i]!]!;
+        if (warm) Object.assign(fr, this.idle);
+        else this.brains[i]!.think(c, fr, dt);
+      }
       c.step(this.frames, dt);
+      m.step(c, dt);
+      // Brains hear about frags, pickups and respawns.
+      for (let k = 0; k < c.eventCount; k++) {
+        const e = c.events[k]!;
+        for (let i = 0; i < this.brains.length; i++) this.brains[i]!.onEvent(c, e);
+      }
       return;
     }
     if (this.noclip) {

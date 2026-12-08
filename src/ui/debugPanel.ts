@@ -7,14 +7,16 @@ import type { Config } from '../core/config';
 import type { MovementTunables } from '../game/movement/tunables';
 import type { GenTunables } from '../world/gen/config';
 import type { CombatTunables } from '../game/combat/config';
-import type { DroneTunables } from '../ai/drone';
+import type { BotTunables } from '../ai/bot';
+import type { MatchTunables } from '../game/match';
 import type { AudioTunables } from '../audio/audio';
 
 export interface CombatPanel {
   combat: CombatTunables;
-  drones: DroneTunables;
+  bots: BotTunables;
+  match: MatchTunables;
   audio: AudioTunables;
-  /** Rebuild the match (drone count changes). */
+  /** Rebuild the match (bot count, tier, limits). */
   restart: () => void;
 }
 
@@ -79,14 +81,31 @@ export class DebugPanel {
       num(w6, c.rail as unknown as Record<string, unknown>, [['minDamage', 1, 150, 1], ['maxDamage', 10, 200, 1], ['chargeTime', 0, 2, 0.05], ['refire', 0.2, 3, 0.05], ['pierceThickness', 0, 2, 0.05], ['splitBeams', 1, 9, 1], ['splitSpreadDeg', 1, 30, 0.5]]);
       for (const f of [w1, w2, w3, w4, w5, w6]) f.close();
       wf.close();
-      const df = g.addFolder('Target drones');
-      df.add(cp.drones, 'count', 0, 11, 1).name('Count (restarts match)').onFinishChange(cp.restart);
-      df.add(cp.drones, 'shootBack').name('Shoot back');
-      df.add(cp.drones, 'turnRate', 30, 900, 10).name('Turn rate (deg/s)');
-      df.add(cp.drones, 'reaction', 0, 2, 0.05).name('Reaction (s)');
-      df.add(cp.drones, 'aimError', 0, 20, 0.5).name('Aim error (deg)');
-      df.add(cp, 'restart').name('Restart match');
+      const df = g.addFolder('Bots');
+      df.add(cp.bots, 'count', -1, 11, 1).name('Count (-1 = map; restarts)').onFinishChange(cp.restart);
+      df.add(cp.bots, 'tier', 1, 8, 1).name('Skill tier (restarts)').onFinishChange(cp.restart);
+      df.add(cp.bots, 'mixedTiers').name('Mixed tiers (restarts)').onFinishChange(cp.restart);
+      df.add(cp.bots, 'shootBack').name('Shoot back');
+      df.add(cp.bots, 'taunts').name('Taunts');
       df.close();
+      const mf2 = g.addFolder('Match and Hype');
+      const m = cp.match;
+      mf2.add(m.frenzy, 'fragLimit', 0, 100, 1).name('Frenzy frag limit');
+      mf2.add(m.duel, 'fragLimit', 0, 100, 1).name('Duel frag limit');
+      mf2.add(m.team, 'fragLimit', 0, 200, 1).name('Team frag limit');
+      mf2.add(m.frenzy, 'timeLimit', 0, 1800, 30).name('Frenzy time (s)');
+      mf2.add(m.duel, 'timeLimit', 0, 1800, 30).name('Duel time (s)');
+      mf2.add(m.team, 'timeLimit', 0, 1800, 30).name('Team time (s)');
+      mf2.add(m, 'warmup', 0, 10, 0.5).name('Countdown (s)');
+      mf2.add(m.hype, 'enabled').name('Hype and Spectacles');
+      mf2.add(m.hype, 'decay', 0, 5, 0.1).name('Hype drain (/s)');
+      mf2.add(m.hype, 'frag', 0, 30, 1).name('Hype per frag');
+      mf2.add(m.hype, 'air', 0, 30, 1).name('Hype air frag');
+      mf2.add(m.hype, 'multi', 0, 30, 1).name('Hype multi-kill');
+      mf2.add(m.hype, 'spectacleTime', 5, 60, 1).name('Spectacle (s)');
+      mf2.add(m.hype, 'lowGravityScale', 0.1, 1, 0.05).name('Low gravity scale');
+      mf2.add(cp, 'restart').name('Restart match');
+      mf2.close();
       const af = g.addFolder('Audio');
       af.add(cp.audio, 'master', 0, 1, 0.05);
       af.add(cp.audio, 'sfx', 0, 1, 0.05).name('effects');

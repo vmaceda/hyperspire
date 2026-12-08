@@ -25,7 +25,8 @@ import { PRESETS, renderPreset } from '../../src/audio/synth';
 import { generateMap } from '../../src/world/gen/generate';
 import { GameSim } from '../../src/game/sim';
 import { config } from '../../src/core/config';
-import { droneTunables } from '../../src/ai/drone';
+import { botTunables } from '../../src/ai/bot';
+import { matchTunables } from '../../src/game/match';
 import { navFromData } from '../../src/render/mapOverlays';
 
 const DT = 1 / 60;
@@ -893,7 +894,10 @@ describe('match determinism', () => {
       items: m.items,
       team: false,
       combatTunables: structuredClone(combatTunables),
-      drones: { ...droneTunables },
+      bots: { ...botTunables, count: 5 },
+      match: structuredClone(matchTunables),
+      mode: 'frenzy',
+      players: 6,
       nav,
       goals,
       seed,
@@ -908,7 +912,7 @@ describe('match determinism', () => {
     return `${events}|${fs.join(';')}`;
   }
 
-  it('the same seed and inputs give the same match, and drones fight', () => {
+  it('the same seed and inputs give the same match, and bots fight', () => {
     const a = runMatch(45);
     expect(runMatch(45)).toBe(a);
     const events = Number(a.split('|')[0]);

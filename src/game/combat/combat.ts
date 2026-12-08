@@ -177,7 +177,14 @@ export class CombatSystem {
     }
     this.stepProjectiles(dt);
     this.stepAreas(dt);
-    for (const it of this.items) if (it.respawnT > 0) it.respawnT = Math.max(0, it.respawnT - dt);
+    for (const it of this.items) {
+      if (it.temp) {
+        // Temporary drops never respawn; they expire after `life` seconds.
+        if (it.respawnT === 0 && (it.life = (it.life ?? 0) - dt) <= 0) it.respawnT = Infinity;
+        continue;
+      }
+      if (it.respawnT > 0) it.respawnT = Math.max(0, it.respawnT - dt);
+    }
   }
 
   private timers(f: Fighter, dt: number): void {
@@ -314,6 +321,7 @@ export class CombatSystem {
     victim.alive = false;
     victim.deadT = 0;
     victim.deaths++;
+    victim.lastStreak = victim.streak;
     victim.streak = 0;
     victim.beam = false;
     victim.shield = false;
@@ -413,7 +421,10 @@ export class CombatSystem {
       const dz = f.s.z - it.z;
       const dy = f.s.y - it.y;
       if (dx * dx + dz * dz > r2 || dy < -0.6 || dy > 1.6) continue;
-      if (this.take(f, it)) this.emit(E.Pickup, f.id, -1, i, it.code, it.sub, it.x, it.y, it.z);
+      if (this.take(f, it)) {
+        if (it.temp) it.respawnT = Infinity;
+        this.emit(E.Pickup, f.id, -1, i, it.code, it.sub, it.x, it.y, it.z);
+      }
     }
   }
 

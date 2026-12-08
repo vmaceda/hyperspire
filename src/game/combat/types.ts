@@ -62,6 +62,8 @@ export interface Fighter {
   frags: number;
   deaths: number;
   streak: number;
+  /** Streak the fighter had when last fragged (for 'ended a streak' style credit). */
+  lastStreak: number;
   /** Frags inside the current multi-kill window. */
   multi: number;
   multiT: number;
@@ -117,6 +119,7 @@ export function makeFighter(id: number, name: string, team: number, bot: boolean
     frags: 0,
     deaths: 0,
     streak: 0,
+    lastStreak: 0,
     multi: 0,
     multiT: 0,
     lastAttacker: -1,
@@ -196,6 +199,12 @@ export const CombatEventType = {
   Dry: 16,
   Switch: 17,
   ShieldBreak: 18,
+  /** A bot's kill-feed taunt: a = bot, value = line index in its personality. */
+  Taunt: 19,
+  /** The Foreman starts a Spectacle: value = SpectacleId. */
+  Spectacle: 20,
+  /** Match flow: value = MatchPhase entered. */
+  MatchPhase: 21,
 } as const;
 export type CombatEventType = (typeof CombatEventType)[keyof typeof CombatEventType];
 
@@ -238,4 +247,7 @@ export interface ItemState {
   z: number;
   /** Seconds until it is back; 0 = available. */
   respawnT: number;
+  /** Temporary item (Spectacle drop): it vanishes when taken or when `life` runs out. */
+  temp?: boolean;
+  life?: number;
 }

@@ -42,7 +42,8 @@ import { dailySeed, normalizeSeed, randomSeed } from './core/seed';
 import { mapUrl, rememberSeed, SeedScreen, type MapChoice } from './ui/seedScreen';
 import type { MapActions } from './ui/debugPanel';
 import { combatTunables, PowerupId, WeaponId } from './game/combat/config';
-import { droneTunables } from './ai/drone';
+import { botTunables } from './ai/bot';
+import { matchTunables } from './game/match';
 import { CombatEventType as E, EventFlag, ItemCode, type CombatEvent } from './game/combat/types';
 import type { CombatSystem } from './game/combat/combat';
 import { CombatView } from './render/combatView';
@@ -213,7 +214,8 @@ const mapActions: MapActions = {
 };
 const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim.setNoclip(on), { actions: mapActions, gen: genTunables }, {
   combat: combatTunables,
-  drones: droneTunables,
+  bots: botTunables,
+  match: matchTunables,
   audio: audioTunables,
   restart: () => lastApply && applyLevel(...lastApply),
 });
@@ -254,14 +256,17 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
   }
   stopAllLoops();
   playback = null;
-  // Generated maps run a match against target drones; the Movement Lab stays a sandbox.
+  // Generated maps run an arena match against bots; the Movement Lab stays a sandbox.
   const match = map
     ? {
         spawns: map.spawns,
         items: map.items,
         team: map.blueprint.mode === 'team',
         combatTunables,
-        drones: droneTunables,
+        bots: botTunables,
+        match: matchTunables,
+        mode: map.blueprint.mode,
+        players: map.blueprint.players,
         nav: navFromData(map),
         goals: [...map.items.map((i) => i.node), ...map.spawns.map((s) => s.node)],
         seed: map.seed,

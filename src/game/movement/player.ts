@@ -219,6 +219,8 @@ export class PlayerController {
   onFellOut: ((s: PlayerState) => void) | null = null;
   /** Phase 1 sandbox binding: Fire drives the Magnet Harpoon. Off once weapons exist. */
   harpoonOnFire = true;
+  /** Match-wide gravity multiplier (the Low Gravity spectacle); stacks with zones. */
+  gravityScale = 1;
 
   constructor(
     readonly world: CollisionWorld,
@@ -748,7 +750,7 @@ export class PlayerController {
   /** Read theme zones at the feet: gravity, friction, belt and damage for this tick. */
   private sampleZones(s: PlayerState, dt: number): void {
     const t = this.t;
-    this.g = t.gravity;
+    this.g = t.gravity * this.gravityScale;
     this.frictionScale = 1;
     this.accelScale = 1;
     this.beltX = 0;
@@ -759,7 +761,7 @@ export class PlayerController {
     for (let i = 0; i < zones.length; i++) {
       const z = zones[i]!;
       if (s.x < z.min[0] || s.x > z.max[0] || y < z.min[1] || y > z.max[1] || s.z < z.min[2] || s.z > z.max[2]) continue;
-      if (z.gravityScale !== undefined) this.g = t.gravity * z.gravityScale;
+      if (z.gravityScale !== undefined) this.g = t.gravity * this.gravityScale * z.gravityScale;
       if (s.grounded) {
         if (z.frictionScale !== undefined) this.frictionScale = z.frictionScale;
         if (z.accelScale !== undefined) this.accelScale = z.accelScale;
@@ -1123,6 +1125,11 @@ export class PlayerController {
       if (d2 < 64 && Math.abs(dy) < 3) s.nearPads |= 1 << i;
       if (s.padCooldownT > 0 || s.mantling) continue;
       if (d2 < PAD_RADIUS * PAD_RADIUS && dy >= -0.05 && dy <= PAD_HEIGHT && s.vy <= 1) {
+        // Pads pull you to their centre before launching, so every launch flies the arc
+        // the generator validated (an off-centre launch can clip a ledge on the way up).
+        // The pull is at most PAD_RADIUS and is smoothed by render interpolation.
+        s.x = pad.pos[0];
+        s.z = pad.pos[2];
         solveLaunch(s.x, s.y, s.z, pad.target, pad.apex, this.g, this.launch);
         s.vx = this.launch.vx;
         s.vy = this.launch.vy;
