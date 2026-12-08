@@ -8,6 +8,7 @@
  * fighter goes through the same movement controller and weapon code, and the Match
  * (modes, limits, Hype) steps after combat.
  */
+import { GauntletRun, gauntletTunables, type GauntletSetup, type GauntletTunables } from './gauntlet/run';
 import { LiveRemix, remixRunTunables, type RemixTunables } from './remix';
 import { buildLevelGeometry, type LevelDef } from '../world/level';
 import { CollisionWorld } from '../world/collision';
@@ -59,13 +60,18 @@ export interface MatchSetup extends CombatSetup {
   /** Mutator bitmask (see mutators.ts) and its tunables. */
   mutators?: number;
   mutatorTunables?: MutatorTunables;
+  /** Gauntlet Run course data (rooms, connectors, node spaces); gauntlet mode only. */
+  gauntlet?: GauntletSetup;
+  gauntletTunables?: GauntletTunables;
   /** Live Remix: false turns it off; tunables default to remixRunTunables. */
   remix?: boolean;
   remixTunables?: RemixTunables;
 }
 
 /** How many bots a match gets: explicit count, else Duel 1, else the map's players - 1 (team: even sides). */
-export function botCount(setup: Pick<MatchSetup, 'bots' | 'mode' | 'players'>): number {
+export function botCount(setup: Pick<MatchSetup, 'bots' | 'mode' | 'players' | 'noPlayer'>): number {
+  // Gauntlet Run: solo; with no player, one runner bot plays it (tests, benches).
+  if (setup.mode === 'gauntlet') return setup.noPlayer ? 1 : 0;
   if (setup.bots.count >= 0) return Math.min(11, setup.bots.count);
   if (setup.mode === 'duel') return 1;
   // Team Frenzy rounds an odd blueprint up so the two teams are even (player + bots).
@@ -110,6 +116,8 @@ export class GameSim {
   readonly matchState: Match | null = null;
   readonly brains: BotBrain[] = [];
   readonly botNav: BotNav | null = null;
+  /** Gauntlet Run state (gauntlet mode only). */
+  readonly gauntlet: GauntletRun | null = null;
   /** Live Remix schedule (generated arenas that planned one; null otherwise). */
   readonly remix: LiveRemix | null = null;
   /** Fighter index of each brain (brains[i] drives fighters[brainOf[i]]). */
@@ -191,6 +199,13 @@ export class GameSim {
       const rx = this.remix;
       this.matchState.flipHook = () => rx.soon();
     }
+    if (match.mode === 'gauntlet' && match.gauntlet) {
+      const run = new GauntletRun(combat, this.world, level, match.gauntlet, nav, new RngRoot(`${match.seed}|gauntlet`, 1).stream('run'), tunables, match.gauntletTunables ?? gauntletTunables);
+      this.gauntlet = run;
+      for (let i = this.frames.length; i < combat.fighters.length; i++) this.frames.push(emptyFrame());
+      this.matchState.specials = false;
+      for (const b of this.brains) if (b.f === run.hero) b.objective = () => run.objective();
+    }
     if (mask) {
       let lowest = Infinity;
       if (match.nav) for (let n = 0; n < match.nav.nodes.length / 3; n++) lowest = Math.min(lowest, match.nav.nodes[n * 3 + 1]!);
@@ -246,9 +261,18 @@ export class GameSim {
         if (warm) Object.assign(fr, this.idle);
         else this.brains[i]!.think(c, fr, dt);
       }
+      const run = this.gauntlet;
+      if (run) {
+        if (warm) for (const f of run.enemies) Object.assign(this.frames[f.id]!, this.idle);
+        else run.think(this.frames, dt);
+      }
       c.step(this.frames, dt);
       m.step(c, dt);
       if (this.mutators && m.live) this.mutators.step(dt);
+      if (run) {
+        run.step(dt, m.live);
+        if (run.done && m.live) m.finish(c, run.hero.id);
+      }
       if (this.remix && m.live) {
         const v = this.remix.version;
         this.remix.step(dt);

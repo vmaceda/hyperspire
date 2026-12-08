@@ -13,6 +13,7 @@
  *     absorbed = min(armor / breakScale, dmg * armorAbsorb)   (Gauntlet breakScale = 2)
  *     armor   -= absorbed * breakScale;  health -= dmg - absorbed
  */
+import * as THREE from 'three';
 import { Action, isHeld, wasPressed, type InputFrame } from '../../input/actions';
 import { makeRayHit, type CollisionWorld, type RayHit } from '../../world/collision';
 import type { LevelDef } from '../../world/level';
@@ -253,6 +254,7 @@ export class CombatSystem {
       const fr = frames[i]!;
       if (!f.alive) {
         f.deadT += dt;
+        if (f.noRespawn) continue;
         Object.assign(f.prev, f.s);
         const wants = wasPressed(fr, Action.Fire) || wasPressed(fr, Action.Jump);
         if (f.deadT >= this.t.respawnDelay && (f.bot || wants || f.deadT >= this.t.respawnForce)) this.respawn(f);
@@ -273,7 +275,13 @@ export class CombatSystem {
       f.timeScale = this.timeScaleAt(f.s.x, f.s.y + 1, f.s.z, false) * (f.freezeT > 0 ? this.t.overclock.freezeScale : 1);
       this.stepping = f;
       // Chrono domes: movement runs on scaled time (60% in a slow dome, 130% in haste).
-      this.controller.step(f.s, fr, dt * f.timeScale);
+      if (f.flyer) this.fly(f, dt * f.timeScale);
+      else if (!f.anchored) this.controller.step(f.s, fr, dt * f.timeScale);
+      else {
+        // Anchored: only the view turns (weapons read yaw and pitch).
+        f.s.yaw += fr.lookYaw;
+        f.s.pitch = Math.max(-1.5, Math.min(1.5, f.s.pitch + fr.lookPitch));
+      }
       this.stepping = null;
       if (!f.alive) continue;
       if (f.s.teleported && f.s.events & (MoveEvent.Teleport | MoveEvent.BlinkTeleport)) this.telefrag(f);
@@ -330,6 +338,28 @@ export class CombatSystem {
       this.strikeAt = -1;
       this.strikeT = th.strikeEvery;
     }
+  }
+
+  private readonly flyP = new THREE.Vector3();
+  /**
+   * Kinematic flight (Gauntlet drones): the brain sets velocity and view; integrate and
+   * push the body out of the level. Knockback still works (impulses add to velocity),
+   * and drag returns it to the brain's chosen speed.
+   */
+  private fly(f: Fighter, dt: number): void {
+    const s = f.s;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.z += s.vz * dt;
+    const p = this.flyP.set(s.x, s.y, s.z);
+    this.world.resolveCapsule(p, 0.35 * f.hitScale, s.height, null);
+    s.x = p.x;
+    s.y = p.y;
+    s.z = p.z;
+    s.grounded = false;
+    s.events = 0;
+    s.teleported = false;
+    if (s.y < this.level.killY) this.fellOut(f);
   }
 
   /** True when the fighter's feet are in a coolant zone (Flooded Server Farm). */
@@ -441,10 +471,22 @@ export class CombatSystem {
     const att = attacker >= 0 ? this.fighters[attacker]! : null;
     let dmg = amount;
     if (att && att.fury > 0) dmg *= t.powerups.furyScale;
+    if (att) dmg *= att.dmgScale;
     if (att === target) dmg *= t.selfDamageScale;
     else if (att && !this.enemies(att, target)) dmg *= t.friendlyFire;
     if (kx || ky || kz) this.controller.impulse(target.s, kx, ky, kz);
     if (target.protectT > 0 && att !== target) dmg = 0;
+    if (target.frontShield > 0 && att && att !== target) {
+      // Front shield: the attacker inside the 120° cone the target faces is blocked.
+      const ax = att.s.x - target.s.x;
+      const az = att.s.z - target.s.z;
+      const l = Math.hypot(ax, az) || 1;
+      const facing = (-Math.sin(target.s.yaw) * ax - Math.cos(target.s.yaw) * az) / l;
+      if (facing > 0.5) {
+        dmg *= 1 - target.frontShield;
+        this.emit(E.Block, attacker, target.id, weapon, 0, 0, target.s.x, target.s.y + target.s.height * 0.6, target.s.z);
+      }
+    }
     if (dmg <= 0) return 0;
 
     const absorbed = Math.min(target.armor / armorBreak, dmg * t.armorAbsorb);
@@ -575,7 +617,12 @@ export class CombatSystem {
     this.emit(E.Respawn, f.id, -1, 0, 0, 0, s.x, s.y, s.z);
   }
 
+  /** Gauntlet Run checkpoints: a fixed respawn point for contestants (null = normal). */
+  spawnFor: ((f: Fighter) => SpawnDef | null) | null = null;
+
   pickSpawn(f: Fighter): SpawnDef {
+    const forced = this.spawnFor?.(f);
+    if (forced) return forced;
     const spawns = this.setup.spawns;
     let best = spawns[0]!;
     let bestScore = -Infinity;
@@ -750,12 +797,13 @@ export class CombatSystem {
 
   /** Nearest fighter hit along a ray within `far`, ignoring `ignore`. Returns id and sets lastT. */
   traceFighters(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, far: number, ignore: number, inflate = 0): number {
-    const r = this.t.hitRadius + inflate;
     let best = -1;
     let bestT = far;
     for (const o of this.fighters) {
       if (!o.alive || o.id === ignore) continue;
       const s = o.s;
+      // Gauntlet enemies scale their hit capsule (drones small, the Construct huge).
+      const r = this.t.hitRadius * o.hitScale + inflate;
       const tt = rayCapsule(ox, oy, oz, dx, dy, dz, s.x, s.y + r, s.y + s.height - r, s.z, r);
       if (tt >= 0 && tt <= bestT) {
         bestT = tt;
@@ -822,7 +870,7 @@ export class CombatSystem {
       const dx = o.s.x - x;
       const dy = cy - y;
       const dz = o.s.z - z;
-      const d = Math.max(0, Math.hypot(dx, dy, dz) - this.t.hitRadius);
+      const d = Math.max(0, Math.hypot(dx, dy, dz) - this.t.hitRadius * o.hitScale);
       if (d >= radius) continue;
       if (!this.world.lineOfSight(x, y, z, o.s.x, cy, o.s.z, this.hit)) continue;
       const k = 1 - d / radius;
@@ -1444,7 +1492,7 @@ export class CombatSystem {
       for (const o of this.fighters) {
         if (!o.alive) continue;
         const d = Math.hypot(o.s.x - a.x, o.s.y + o.s.height * 0.5 - a.y, o.s.z - a.z);
-        if (d > a.radius + this.t.hitRadius) continue;
+        if (d > a.radius + this.t.hitRadius * o.hitScale) continue;
         this.damage(o, a.owner, a.dps * dt, WeaponId.ArcLance);
       }
     }

@@ -131,7 +131,8 @@ export class Match {
     /** Candidate drop spots (x, y, z), nearest the map's middle first. */
     private readonly dropSpots: [number, number, number][],
   ) {
-    this.limits = mode === 'duel' ? t.duel : mode === 'team' ? t.team : t.frenzy;
+    // The Gauntlet Run ends on its own terms (the boss), never on frags or time.
+    this.limits = mode === 'gauntlet' ? { fragLimit: 0, timeLimit: 0 } : mode === 'duel' ? t.duel : mode === 'team' ? t.team : t.frenzy;
   }
 
   get live(): boolean {
@@ -186,6 +187,14 @@ export class Match {
       if (this.spectacle >= 0) this.endSpectacle(sys);
       this.setPhase(sys, MatchPhase.Over);
     }
+  }
+
+  /** End the match now (the Gauntlet Run's victory). */
+  finish(sys: CombatSystem, winner: number): void {
+    if (this.phase === MatchPhase.Over) return;
+    this.winner = winner;
+    if (this.spectacle >= 0) this.endSpectacle(sys);
+    this.setPhase(sys, MatchPhase.Over);
   }
 
   private setPhase(sys: CombatSystem, p: MatchPhase): void {

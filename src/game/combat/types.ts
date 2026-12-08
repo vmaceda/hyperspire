@@ -106,6 +106,22 @@ export interface Fighter {
   modT: number;
   /** Gauntlet Run: stacking mods that apply to every weapon (count per mod). */
   perm: Uint8Array;
+
+  // ---- Gauntlet Run enemies ----
+  /** EnemyKind, or -1 for contestants. */
+  enemy: number;
+  /** Hit capsule radius multiplier (drones 0.7, the Construct 6). */
+  hitScale: number;
+  /** Never moves (turrets, spires, the Construct): no movement step at all. */
+  anchored: boolean;
+  /** Flies: velocity set by its brain, integrated without gravity, pushed out of walls. */
+  flyer: boolean;
+  /** Stays dead (enemy pool slots are re-used by the director instead). */
+  noRespawn: boolean;
+  /** Share of damage blocked from the front half (turret pods, brutes); 0 = none. */
+  frontShield: number;
+  /** Outgoing damage multiplier (enemy weapons are tuned down from the arena's). */
+  dmgScale: number;
 }
 
 /** Floats per recorded shot: tick, kind, x, y, z, dx, dy, dz. */
@@ -202,6 +218,13 @@ export function makeFighter(id: number, name: string, team: number, bot: boolean
     modWeapon: 0,
     modT: 0,
     perm: new Uint8Array(8),
+    enemy: -1,
+    hitScale: 1,
+    anchored: false,
+    flyer: false,
+    noRespawn: false,
+    frontShield: 0,
+    dmgScale: 1,
   };
 }
 

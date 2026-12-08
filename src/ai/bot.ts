@@ -150,6 +150,8 @@ export class BotBrain {
   private pathAge = 0;
   /** Nav version the current path was planned under (Live Remix bumps it). */
   private navVersion: number;
+  /** Gauntlet Run: where to go when there is nothing to fight (null in the arena). */
+  objective: (() => number) | null = null;
   /** Stand-off range while holding the Last Light (blast radius plus margin). */
   private llRange = 20;
   private stuckT = 0;
@@ -1226,6 +1228,10 @@ export class BotBrain {
       const n = i < this.itemNodes.length ? this.itemNodes[i]! : nav.index.nearest(it.x, it.y, it.z);
       if (n < 0 || it.y < sys.hazardY + 0.2 || (this.badItemT[i] ?? 0) > 0) continue;
       const eta = nav.roughTime(from, n);
+      // Gauntlet runner: only detour for pickups close at hand (the run is against the clock).
+      if (this.objective && eta > (hurt ? 5 : 1.5)) continue;
+      // ...and commit to the one picked (two pickups at similar range otherwise ping-pong).
+      if (this.objective && this.goalItem >= 0 && i !== this.goalItem && this.pi < this.path.nodes.length) continue;
       const ready = it.respawnT === 0 || (p.itemTiming && it.respawnT < eta + 1 && it.respawnT < 12);
       if (!ready) continue;
       const v = this.itemValue(sys, it.code, it.sub);
@@ -1305,7 +1311,7 @@ export class BotBrain {
     }
 
     // Perch: snipers hold the high ground.
-    if (pers.perch > 0 && !(f.owned & (1 << WeaponId.LastLight)) && nav.perches.length && !hurt) {
+    if (pers.perch > 0 && !this.objective && !(f.owned & (1 << WeaponId.LastLight)) && nav.perches.length && !hurt) {
       const sc = 0.15 + pers.perch * 0.45;
       if (sc > score) {
         score = sc;
@@ -1324,7 +1330,11 @@ export class BotBrain {
         return;
       }
     }
-    if (goal === Goal.Roam && (pathDone || this.goal !== Goal.Roam)) {
+    if (goal === Goal.Roam && this.objective) {
+      // Gauntlet runner: roaming means pressing on to the next room.
+      const o = this.objective();
+      if (o >= 0) node = o;
+    } else if (goal === Goal.Roam && (pathDone || this.goal !== Goal.Roam)) {
       // A few tries for a roam goal above the lava (Floor is Lava); usually the first.
       for (let k = 0; k < 6; k++) {
         node = nav.goals[this.rng.int(0, nav.goals.length - 1)]!;

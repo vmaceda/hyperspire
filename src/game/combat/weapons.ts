@@ -626,7 +626,7 @@ function rail(sys: CombatSystem, f: Fighter, ox: number, oy: number, oz: number,
     // Pierce players: every fighter along [0, end].
     for (const o of sys.fighters) {
       if (!o.alive || o.id === f.id || hitMask & (1 << o.id)) continue;
-      const rr = sys.t.hitRadius;
+      const rr = sys.t.hitRadius * o.hitScale;
       const tt = rayCapsule(ox, oy, oz, dx, dy, dz, o.s.x, o.s.y + rr, o.s.y + o.s.height - rr, o.s.z, rr);
       if (tt < 0 || tt > end) continue;
       hitMask |= 1 << o.id;
