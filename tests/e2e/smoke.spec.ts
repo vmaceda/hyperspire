@@ -16,6 +16,18 @@ const cam = (page: Page): Promise<Cam> => page.evaluate(() => (window as any).__
 const device = (page: Page): Promise<string> => page.evaluate(() => (window as any).__HYPERSPIRE__.device as string);
 const dist = (a: Cam, b: Cam): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
+/**
+ * Wait for `n` simulation ticks rather than wall time: CI renders in software at a
+ * few fps, so a fixed sleep can begin and end between two ticks.
+ */
+async function waitTicks(page: Page, n: number): Promise<void> {
+  const start = await page.evaluate(() => (window as any).__HYPERSPIRE__.tick as number);
+  await page.waitForFunction((t) => (window as any).__HYPERSPIRE__.tick >= t, start + n, { timeout: 45_000 });
+}
+
+// Small, low-quality render keeps software WebGL on CI fast enough.
+test.use({ viewport: { width: 640, height: 360 } });
+
 test.beforeEach(async ({ page }) => {
   // Emulated standard-mapping gamepad, driven from the test through window.__fakePad.
   await page.addInitScript(() => {
@@ -41,7 +53,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
   });
   page.on('pageerror', (e) => errors.push(String(e)));
 
-  await page.goto('./?seed=NEON-FERRY-ORBIT-77&perf');
+  await page.goto('./?seed=NEON-FERRY-ORBIT-77&perf&quality=low');
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 30, null, { timeout: 30_000 });
 
   // Seed comes from the URL and is shown in the HUD.
@@ -56,7 +68,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
   // 1) Keyboard: hold W, camera moves.
   let before = await cam(page);
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(700);
+  await waitTicks(page, 30);
   await page.keyboard.up('KeyW');
   let after = await cam(page);
   expect(dist(before, after)).toBeGreaterThan(1);
@@ -69,7 +81,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
     w.__fakePadOn = true;
     w.__fakePad.axes = [0, -1, 1, 0];
   });
-  await page.waitForTimeout(700);
+  await waitTicks(page, 30);
   await page.evaluate(() => ((window as any).__fakePad.axes = [0, 0, 0, 0]));
   after = await cam(page);
   expect(dist(before, after)).toBeGreaterThan(1);
@@ -83,7 +95,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
     b.pressed = true;
     b.value = 1;
   });
-  await page.waitForTimeout(500);
+  await waitTicks(page, 30);
   await page.evaluate(() => {
     const b = (window as any).__fakePad.buttons[0];
     b.pressed = false;
@@ -115,7 +127,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
     },
     { box },
   );
-  await page.waitForTimeout(700);
+  await waitTicks(page, 30);
   await page.evaluate(() => {
     const canvas = document.querySelector('canvas.game-canvas')!;
     for (const id of [11, 12])
@@ -143,7 +155,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
 });
 
 test('simulation keeps a 60 Hz tick rate at a 30 fps render cap', async ({ page }) => {
-  await page.goto('./?seed=NEON-FERRY-ORBIT-77');
+  await page.goto('./?seed=NEON-FERRY-ORBIT-77&quality=low');
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 10);
   await page.waitForTimeout(1500);
   const fps = await page.evaluate(() => (window as any).__HYPERSPIRE__.stats.fps as number);

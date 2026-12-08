@@ -44,6 +44,8 @@ function publishSeedInUrl(): void {
 }
 
 // ---- Rendering ---------------------------------------------------------------------
+const qualityParam = new URLSearchParams(location.search).get('quality');
+if (qualityParam === 'low' || qualityParam === 'medium' || qualityParam === 'high') config.render.quality = qualityParam;
 const renderer = new Renderer(app, config.render);
 const SPAWN: FlyerState = makeFlyerState(0, 6, 60);
 

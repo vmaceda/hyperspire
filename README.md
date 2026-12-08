@@ -34,7 +34,7 @@ You can switch device at any time; the on-screen hints change to match.
 
 ## Seeds and share links
 
-The current seed is shown top-left and is always in the address bar (`?seed=NEON-FERRY-ORBIT-77`), so copying the URL shares the arena. `?daily` loads the Daily Seed, which is the same for everyone on a given UTC date. `?perf` opens the performance overlay on load.
+The current seed is shown top-left and is always in the address bar (`?seed=NEON-FERRY-ORBIT-77`), so copying the URL shares the arena. `?daily` loads the Daily Seed, which is the same for everyone on a given UTC date. `?perf` opens the performance overlay on load, and `?quality=low|medium|high` sets the starting quality tier.
 
 ## Scripts
 
