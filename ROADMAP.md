@@ -13,13 +13,58 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 | 0. Foundation | Repo scaffold, fixed-timestep loop, seeded RNG, input abstraction (keyboard and mouse, controller, touch), debug panel, performance overlay, CI and preview deploys | A test scene runs at 60 fps on desktop and a mid-range phone; keyboard, controller and touch all move a debug camera | Approved |
 | 1. Movement sandbox | Kinematic controller (run, air control, jump, double jump, dodge, wall dodge, slide, mantle, step-up), jump pads, boost rings, harpoon anchors, Blink Disc, graybox test map, all tunable live | Dodge chains, wall dodges and slides feel crisp; movement identical at 30, 60 and 144 fps (automated replay test) | Approved |
 | 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Approved |
-| 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Awaiting approval |
-| 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Not started |
+| 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Approved |
+| 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Awaiting approval |
 | 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Not started |
 | 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Not started |
 | 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Not started |
 
-## Phase 3 deliverables (this phase)
+## Phase 4 deliverables (this phase)
+
+- `src/ai/botNav.ts`: bot navigation straight from the generator's nav graph. A* with a reusable binary heap and a 512-entry path cache; hazard nodes avoided; walk, climb, drop, jump-pad, gap and teleporter edges. Every gap edge is test-flown at load (`planGap` in `bot.ts`) with the real movement controller using hop, jump and dodge techniques; the first one that lands is stored, and edges no technique can cross are left out of pathing.
+- `src/ai/bot.ts`: the utility brain. Bots drive the same `InputFrame`s through the same controller and weapons as the player, so they cannot cheat movement or fire.
+  - **Goals** scored every 6 ticks (staggered per bot): Item (value by need and personality focus, divided by travel time), Attack, Retreat, Perch (high ground), Hunt (the leader when three or more frags ahead), Roam, with hysteresis.
+  - **Traversal**: walk to a pad's centre and ride it; gaps with the planned technique; teleporters; air recovery, ledge sense, re-path when knocked off the route, give up on a route after 12 s.
+  - **Aim model**: a 32-tick history of target positions read with a perception delay, lead on projectiles, wandering error, flick overshoot and first-order tracking capped by a turn rate.
+  - **Fight footwork**: strafe rhythm and range-keeping, fight hops and dodges, and evasion (a closest-approach test on incoming projectiles; side-step a charging rail).
+  - **Skill tiers 1 to 8**: reaction 0.8 to 0.16 s, perception delay 0.3 to 0.04 s, aim error 11 to 1 degrees, lead 20% to 95%, turn rate 160 to 720 deg/s, evasion 0 to 85%; item timing from tier 5, combos from tier 6.
+- `src/ai/personalities.ts`: the eight contestants, each with a role, favourite weapon, behaviour weights (aggression, range, item and power-up focus, air time, perching, flanking, strafing, clumsiness) and a signature move:
+
+  | Contestant | Role | Signature |
+  |---|---|---|
+  | Vex Halloran | Reckless rusher | Doorbreaker shotgun jump into the fight |
+  | Mother Byte | Patient sniper | Prism shard ambush (rail through her own shard) |
+  | Sprocket | Hyperactive trickster | Banks Buzzhound blades around corners |
+  | Grandmaster Oyelaran | Item controller | Times the Mega and armour; Arc Orb Overload bait |
+  | Juno Static | Air acrobat | Chains hops, double jumps and wall dodges |
+  | Brick | Tank | Closes in and stays close |
+  | Lumen Ash | Ghost | Takes side routes; loves Phase Cloak |
+  | The Intern | Comic relief | Trips over ledges, celebrates too long |
+
+  Three extra seats (Sprocket Mk II, Brick Junior, Intern #2) fill rosters past eight. Every name and taunt is original. Swarm Hive, Gravity Knot and Echo Repeater arrive in Phase 5; until then Juno, Brick and Lumen use stand-in favourites (DECISIONS.md).
+- `src/game/match.ts`: match flow and the Hype meter.
+  - **Modes**: Frenzy (free-for-all, 25 frags or 10 min), Duel (one bot, 15 frags or 10 min), Team Frenzy (RED vs BLUE, 50 frags or 10 min; friendly frags and suicides cost the team a point). A 3 s countdown during which the player can look but nobody moves; on the limit the world freezes on a results screen.
+  - **Hype meter**: frags add hype, with bonuses for air frags, multi-kills, telefrags, ending a streak of 5+, comeback frags and weapon combos (Overload, Split); it decays slowly. Full hype triggers a 20 s **spectacle**: Low Gravity (40% gravity for everyone) or Supply Drop (a Prism Rail and a random power-up drop mid-arena with a light column). 8 s cooldown afterwards.
+- Seeded rosters: the seed shuffles who shows up; `?bots=N&tier=T` or the debug panel overrides count (0 to 11, auto = map size), tier and mixed tiers.
+- HUD: match strip (clock, frag limit, team scores, Hype bar that turns into the spectacle timer), 3-2-1-FIGHT countdown, results screen with placings, role and tier for every bot, rematch (fire or Enter) and new arena (G). Bot taunts appear in the kill feed. The scoreboard shows role and tier.
+- Audio: a crowd bed whose level follows the Hype meter and roars during spectacles and on the results screen; announcer banners and Foreman lines for spectacles and the end of the match.
+- Debug panel: Bots (count, tier, mixed tiers, shoot back, taunts) and Match and Hype (limits, countdown, every hype weight, spectacle length, gravity scale, cooldown, restart).
+- Tools: `pnpm bench:bots` (duel bench between tiers, `tools/bot-bench.ts`), `tools/dev/gaps.ts` (fly every gap and pad edge), `tools/dev/match.ts` and `tools/dev/botdiag.ts` (headless matches with per-bot stats).
+- Tests: `tests/unit/bots.test.ts` (15 tests: gap and pad traversal, bots use pads, dodges and pickups in a live match, the tier ladder, the tier 4 vs 1 and 4 vs 8 duel bench, frag and time limits, countdown, Duel and Team Frenzy rosters and team scores, Hype and both spectacles, roster determinism, bot-match replay determinism, 11-bot sim budget) and a browser e2e that runs an 11-bot match through the countdown, the results screen and a rematch.
+
+Measured at the end of Phase 4:
+
+| Check | Result |
+|---|---|
+| Tier 4 vs tier 1 (novice stand-in), 20 two-minute duels | Tier 4 wins 12, loses 2, draws 6; frags 32 to 5 |
+| Tier 4 vs tier 8 (experienced stand-in), 20 two-minute duels | Tier 4 wins 2, loses 16, draws 2; frags -1 to 85 |
+| Gap edges crossed (4 seeds, bot placed on each edge) | 53 of 54 |
+| Jump pads ridden (4 seeds) | 13 of 13 |
+| Per bot in a 5 min, 8-contestant Frenzy | 15 to 25 pickups, 25 to 45 dodges, 0 to 4 pad rides, about 2 spectacles per match |
+| Simulation, 12 fighters (player + 11 bots) | 0.41 ms per tick (Node, one container core); 6.5% of a 60 Hz frame at 60 ticks/s |
+| Rendering, 12 fighters at 1280x720 | 72 draw calls, about 31k triangles |
+
+## Phase 3 deliverables
 
 - `src/game/combat/`: the combat simulation, stepped at the fixed 60 Hz with movement and fully deterministic (no `Math.random`; shotgun spread is a golden-angle disc rotated per tick).
   - **Fighters** (`types.ts`, `combat.ts`): the player and every opponent are the same `Fighter` driven by input frames through the same movement controller and weapon code. Health 100 with overcharge to 199 (decays 1/s), armour to 150 absorbing two thirds, self damage 50%, friendly fire off in team modes, 1.5 s spawn protection.
@@ -33,7 +78,7 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
   - Buzzhound: blades bounce 5 times, 12% faster each time; cutting shield blocks projectiles; **homing** after the third bounce within 8 m.
   - Arc Lance: lightning chains to 3 more targets within 6 m; Arc Orb; beam your own orb for an **Overload** storm.
   - Prism Rail (power weapon): charge 0.6 s for 45 to 100 damage, pierces players and one thin wall; prism shard alt (two at a time); a rail through a shard **splits into five beams**.
-- `src/ai/drone.ts`: target drones, so there is someone to fight before the Phase 4 bots. Five drones path over the generator's nav graph (A*, hazards avoided), think at 10 Hz staggered, strafe, pick up items, sense ledges and recover from falls, and shoot back with turn-rate-limited, slightly wandering aim. Count, reaction, aim error and whether they shoot are in the debug panel.
+- `src/ai/drone.ts` (replaced by the Phase 4 bots): target drones, so there is someone to fight before the Phase 4 bots. Five drones path over the generator's nav graph (A*, hazards avoided), think at 10 Hz staggered, strafe, pick up items, sense ledges and recover from falls, and shoot back with turn-rate-limited, slightly wandering aim. Count, reaction, aim error and whether they shoot are in the debug panel.
 - Presentation: contestant meshes with a visor colour, mark outline and shield ring (`src/render/combatView.ts`); procedural first-person weapon models with bob, sway, recoil and charge glow (`viewModel.ts`); tracers, sparks, lightning, projectiles, storms, pooled lights, frag shatter cubes (2 s).
 - HUD (`src/ui/combatHud.ts`): health and armour, power-up timers, ammo and slots, per-weapon crosshair with charge ring, hit markers (headshot variant), damage direction, score and rank, kill feed, death screen with the killer, scoreboard (Tab / View).
 - Audio (`src/audio/`): every sound synthesised in code from presets (`synth.ts`), positional (HRTF on desktop, equal-power on touch). Announcer v1: original lines for multi-kills, streaks, air frags, telefrags and the first frag; The Foreman comments on falls and power-ups. Every line has a subtitle; the voice is Web Speech with a radio squelch.

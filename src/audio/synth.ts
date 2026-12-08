@@ -170,6 +170,8 @@ export const PRESETS: Record<string, Preset> = {
   sawBounce: { voices: [{ wave: 'triangle', freq: 2600, freqEnd: 1800, decay: 0.09, volume: 0.5 }, { wave: 'square', freq: 5200, decay: 0.03, duty: 0.1, volume: 0.2 }] },
   shieldLoop: { voices: [{ wave: 'saw', freq: 180, sustain: 0.5, decay: 0.01, lowpass: 1600, volume: 0.6, vibratoHz: 30, vibratoDepth: 0.06 }], loop: true, volume: 0.5 },
   arcLoop: { voices: [{ wave: 'saw', freq: 110, sustain: 0.6, decay: 0.01, lowpass: 2200, volume: 0.6, vibratoHz: 17, vibratoDepth: 0.1 }, { wave: 'noise', freq: 6000, sustain: 0.6, decay: 0.01, highpass: 2000, volume: 0.5 }], loop: true, volume: 0.6 },
+  // Crowd bed: band-passed noise with a slow swell; gain follows the Hype meter.
+  crowd: { voices: [{ wave: 'noise', freq: 900, sustain: 2, decay: 0.01, lowpass: 1400, highpass: 250, volume: 0.6, vibratoHz: 0.7, vibratoDepth: 0.3 }], loop: true, volume: 0.5 },
   arcOrb: { voices: [{ wave: 'sine', freq: 300, freqEnd: 700, decay: 0.3, vibratoHz: 25, vibratoDepth: 0.08 }] },
   arcBoom: { voices: [{ wave: 'noise', freq: 2500, decay: 0.45, lowpass: 3000, lowpassEnd: 300, volume: 1.2 }, { wave: 'saw', freq: 160, freqEnd: 50, decay: 0.4, lowpass: 900 }] },
   overload: { voices: [{ wave: 'noise', freq: 7000, sustain: 0.3, decay: 1.2, highpass: 1200, volume: 1 }, { wave: 'saw', freq: 70, freqEnd: 40, sustain: 0.4, decay: 1, lowpass: 600, volume: 1.2 }, { wave: 'square', freq: 880, freqEnd: 220, decay: 0.6, duty: 0.15, volume: 0.3 }] },

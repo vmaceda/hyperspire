@@ -14,4 +14,6 @@ Development-only tools (TypeScript, Vite, Vitest, Playwright) are not shipped in
 
 ## Assets
 
-None yet. Every surface, light, sound effect and the favicon are generated in code or written by hand in this repository. Announcer lines are original and spoken by the browser's built-in speech synthesis (Web Speech API); no voice recordings ship.
+None yet. Every surface, light, sound effect (including the crowd bed) and the favicon are generated in code or written by hand in this repository. Announcer lines are original and spoken by the browser's built-in speech synthesis (Web Speech API); no voice recordings ship.
+
+Bot names, personalities and taunts are original to this project.

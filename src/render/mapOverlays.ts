@@ -104,6 +104,34 @@ export class ItemsView {
     this.spinners.push(crown);
   }
 
+  /** Number of map items; meshes past this index are Supply Drop items. */
+  private baseCount = -1;
+  private tempGeo: THREE.BufferGeometry | null = null;
+  private tempMat: THREE.Material | null = null;
+
+  /**
+   * Show a temporary (Supply Drop) item at slot i: a white crate with a light column so
+   * it reads from across the arena. Meshes are created on first use and then reused.
+   */
+  setTemp(i: number, x: number, y: number, z: number, on: boolean): void {
+    if (this.baseCount < 0) this.baseCount = this.itemMeshes.length;
+    let m = this.itemMeshes[i];
+    if (!m) {
+      if (!on) return;
+      this.tempGeo ??= new THREE.OctahedronGeometry(0.7);
+      this.tempMat ??= new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveIntensity: 2 });
+      m = new THREE.Mesh(this.tempGeo, this.tempMat);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 30, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xfff27a, transparent: true, opacity: 0.35, depthWrite: false }));
+      beam.position.y = 15;
+      m.add(beam);
+      this.root.add(m);
+      this.spinners.push(m);
+      this.itemMeshes[i] = m;
+    }
+    m.visible = on;
+    if (on) m.position.set(x, y + 0.9, z);
+  }
+
   /** Show or hide a pickup (hidden while it is respawning). */
   setAvailable(i: number, on: boolean): void {
     const m = this.itemMeshes[i];

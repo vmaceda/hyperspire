@@ -5,7 +5,7 @@
 import type { PlayerState } from '../movement/player';
 import { WEAPON_SLOTS, type WeaponId } from './config';
 
-/** Everything combat knows about one contestant (the player or a drone/bot). */
+/** Everything combat knows about one contestant (the player or a bot). */
 export interface Fighter {
   id: number;
   name: string;

@@ -217,8 +217,9 @@ test('a seeded map generates in the worker with the same hash as in Node', async
   expect(map.spawns).toBe(golden.spawns.length);
   await expect(page.locator('.hud-seed')).toContainText(seed);
 
-  // The player stands at a spawn point (combat picks the one farthest from the drones) and can move.
-  await waitTicks(page, 20);
+  // The player stands at a spawn point and, once the countdown ends, can move.
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.match?.phase === 1, null, { timeout: 45_000 });
+  await waitTicks(page, 5);
   const before = await cam(page);
   const near = Math.min(...golden.spawns.map((sp) => Math.hypot(before.x - sp.pos[0], before.z - sp.pos[2])));
   expect(near).toBeLessThan(1.5);
@@ -236,7 +237,7 @@ test('a seeded map generates in the worker with the same hash as in Node', async
   expect(errors).toEqual([]);
 });
 
-test('a combat match runs: scripted fire hits drones, HUD and kill feed work, no errors', async ({ page }) => {
+test('a combat match runs: scripted fire hits bots, HUD and kill feed work, no errors', async ({ page }) => {
   const errors: string[] = [];
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
@@ -246,9 +247,12 @@ test('a combat match runs: scripted fire hits drones, HUD and kill feed work, no
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.ready === true, null, { timeout: 60_000 });
   await expect(page.locator('.chud')).toBeVisible();
   const fighters = await page.evaluate(() => (window as any).__HYPERSPIRE__.combat.fighters.length as number);
-  expect(fighters).toBe(6);
+  const bots = await page.evaluate(() => (window as any).__HYPERSPIRE__.match.bots.length as number);
+  expect(bots).toBeGreaterThan(0);
+  expect(fighters).toBe(bots + 1);
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.match.phase === 1, null, { timeout: 45_000 });
 
-  // About 30 s of sim time: every 10 ticks, turn toward the nearest living drone and
+  // About 30 s of sim time: every 10 ticks, turn toward the nearest living bot and
   // hold the controller's right trigger (Fire). Pointer lock is not available headless,
   // so the emulated pad drives the weapon; aim assist is active for it.
   await page.evaluate(() => ((window as any).__fakePadOn = true));
@@ -296,5 +300,37 @@ test('a combat match runs: scripted fire hits drones, HUD and kill feed work, no
   await page.keyboard.down('Tab');
   await expect(page.locator('.ch-board')).toBeVisible();
   await page.keyboard.up('Tab');
+  expect(errors, errors.join('\n')).toEqual([]);
+});
+
+test('a full bot match: 11 bots, countdown, match strip, results and rematch, no errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('./?seed=NEON-FERRY-ORBIT-77&mode=frenzy&quality=low&bots=11&tier=5');
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.ready === true, null, { timeout: 60_000 });
+  const m0 = await page.evaluate(() => (window as any).__HYPERSPIRE__.match);
+  expect(m0.bots.length).toBe(11);
+  expect(m0.bots.every((b: { tier: number }) => b.tier === 5)).toBe(true);
+  await expect(page.locator('.ch-match')).toBeVisible();
+  // Warm-up, then live; bots move and shoot.
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.match.phase === 1, null, { timeout: 45_000 });
+  await waitTicks(page, 900);
+  const m1 = await page.evaluate(() => (window as any).__HYPERSPIRE__.match);
+  const shots = m1.bots.reduce((a: number, b: { stats: { shots: number } }) => a + b.stats.shots, 0);
+  expect(shots).toBeGreaterThan(0);
+  await expect(page.locator('.ch-clock')).toContainText('FIRST TO');
+  // End the match now: the results screen shows, then Enter starts a rematch.
+  await page.evaluate(() => {
+    const s = (window as any).__HYPERSPIRE__.sim.matchState;
+    s.limits.timeLimit = s.time + 0.05;
+  });
+  await expect(page.locator('.ch-results.show')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.ch-results tr')).toHaveCount(13);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.match.phase === 0, null, { timeout: 20_000 });
+  await expect(page.locator('.ch-results.show')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });

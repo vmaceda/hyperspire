@@ -1,8 +1,8 @@
 /**
  * HYPERSPIRE entry point (Phase 3: combat core).
  *
- * Wires the fixed-step loop, input layer, the simulation (movement + combat + target
- * drones), the renderer, combat visuals, audio, announcer, HUD, debug panel and
+ * Wires the fixed-step loop, input layer, the simulation (movement, combat, bots and
+ * match flow), the renderer, combat visuals, audio, announcer, HUD, debug panel and
  * performance overlay. The map is generated in a Web Worker from the URL's seed
  * (?seed=&mode=&theme=; the Daily Seed by default), or is the hand-built MOVEMENT LAB
  * with ?map=lab (movement sandbox, no combat). Maps swap in place (G new seed, M seed
@@ -43,12 +43,12 @@ import { mapUrl, rememberSeed, SeedScreen, type MapChoice } from './ui/seedScree
 import type { MapActions } from './ui/debugPanel';
 import { combatTunables, PowerupId, WeaponId } from './game/combat/config';
 import { botTunables } from './ai/bot';
-import { matchTunables } from './game/match';
+import { matchTunables, MatchPhase } from './game/match';
 import { CombatEventType as E, EventFlag, ItemCode, type CombatEvent } from './game/combat/types';
 import type { CombatSystem } from './game/combat/combat';
 import { CombatView } from './render/combatView';
 import { ViewModel } from './render/viewModel';
-import { CombatHud } from './ui/combatHud';
+import { CombatHud, type SeatInfo } from './ui/combatHud';
 import { AudioEngine, audioTunables, type LoopHandle } from './audio/audio';
 import { Announcer, FOREMAN_POWERUPS } from './audio/announcer';
 import { navFromData } from './render/mapOverlays';
@@ -87,6 +87,9 @@ let mapReady = false;
 const MODES: ModeId[] = ['duel', 'frenzy', 'team', 'gauntlet'];
 const THEME_IDS = Object.keys(THEMES) as ThemeId[];
 const modeParam = params.get('mode') as ModeId | null;
+// ?bots=N&tier=T override the bot count and skill tier (also in the debug panel).
+if (params.has('bots')) botTunables.count = Math.max(0, Math.min(11, Number(params.get('bots')) || 0));
+if (params.has('tier')) botTunables.tier = Math.max(1, Math.min(8, Number(params.get('tier')) || 4));
 const themeParam = params.get('theme') as ThemeId | null;
 let choice: MapChoice = {
   seed: normalizeSeed(params.get('seed') ?? '') || dailySeed(),
@@ -278,6 +281,9 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     combatView.onStep = (x, y, z) => audio.play('step', 0.35, 0.9 + ((x * 13) % 1) * 0.2, { x, y, z });
     renderer.scene.add(combatView.root);
   }
+  const seats = new Map<number, SeatInfo>();
+  for (const b of sim.brains) seats.set(b.f.id, { role: b.personality.role, tier: b.tier, taunts: b.personality.taunts });
+  combatHud.seat = (id) => seats.get(id) ?? null;
   combatHud.setVisible(!!sim.combat);
   hud.setCombat(!!sim.combat);
   viewModel.root.visible = !!sim.combat;
@@ -461,6 +467,26 @@ function stopAllLoops(): void {
     for (const h of m.values()) audio.stopLoop(h);
     m.clear();
   }
+  audio.stopLoop(crowdLoop);
+  crowdLoop = null;
+}
+
+// Crowd bed: a quiet murmur that swells with the Hype meter and roars in a spectacle.
+let crowdLoop: LoopHandle | null = null;
+let crowdGain = 0;
+function updateCrowd(dt: number): void {
+  const m = sim.matchState;
+  if (!m || !audio.running) return;
+  crowdLoop ??= audio.loop('crowd', 0);
+  if (!crowdLoop) return;
+  const target = m.phase === MatchPhase.Over ? 0.5 : m.spectacle >= 0 ? 0.55 : 0.06 + (m.hype / 100) * 0.34;
+  crowdGain += (target - crowdGain) * (1 - Math.exp(-2 * dt));
+  crowdLoop.gain.gain.value = crowdGain;
+}
+
+/** Restart the current arena with the same seed and roster. */
+function rematch(): void {
+  if (lastApply) applyLevel(...lastApply);
 }
 
 let loadSeq = 0;
@@ -508,6 +534,8 @@ window.addEventListener('keydown', (e) => {
     return;
   } else if (seedScreen.open) {
     return;
+  } else if (e.code === 'Enter' && sim.matchState?.phase === MatchPhase.Over) {
+    rematch();
   } else if (e.code === 'KeyR') {
     respawn(true);
   } else if (e.code === 'KeyG') {
@@ -657,7 +685,13 @@ const driver = new FrameDriver((frameDt, now) => {
   levelView.update(p, eyePos, now / 1000, anchor);
   items?.update(now / 1000);
   const c = sim.combat;
-  if (c && items) for (let i = 0; i < c.items.length; i++) items.setAvailable(i, c.items[i]!.respawnT <= 0);
+  if (c && items) {
+    for (let i = 0; i < c.items.length; i++) {
+      const it = c.items[i]!;
+      if (it.temp) items.setTemp(i, it.x, it.y, it.z, it.respawnT <= 0);
+      else items.setAvailable(i, it.respawnT <= 0);
+    }
+  }
   combatView?.update(a, now / 1000, frameDt);
   if (meF) viewModel.update(meF, frameDt, now / 1000, rc.reducedMotion);
   viewModel.root.visible = !!meF && meF.alive && !sim.noclip;
@@ -666,11 +700,19 @@ const driver = new FrameDriver((frameDt, now) => {
   announcer.update(now / 1000);
   renderer.render(pose);
 
-  if (c && meF) combatHud.update(c, meF, frameDt, (collector.heldActions() & bit(Action.Scores)) !== 0);
+  const ms = sim.matchState;
+  if (c && meF) {
+    const over = ms?.phase === MatchPhase.Over;
+    combatHud.update(c, meF, frameDt, !over && (collector.heldActions() & bit(Action.Scores)) !== 0);
+    if (ms) combatHud.updateMatch(ms, c, meF, frameDt);
+    // Results screen: fire (any device) starts a rematch on the same arena.
+    if (over && ms.phaseT >= 2 && collector.heldActions() & bit(Action.Fire)) rematch();
+  }
+  updateCrowd(frameDt);
   const device = collector.lastDevice;
   if (device === 'touch') touch.setVisible(true);
   hud.updateDevice(device, collector.getBindings());
-  hud.setPrompt(device === 'kbm' && !kbm.locked && !platform.touchFirst);
+  hud.setPrompt(device === 'kbm' && !kbm.locked && !platform.touchFirst && sim.matchState?.phase !== MatchPhase.Over);
   hud.update({
     speed: hSpeed,
     state: movementState(),
@@ -753,6 +795,13 @@ Object.assign(window, {
         stats: { ...combatStats },
       };
     },
+    get match() {
+      const m = sim.matchState;
+      const c = sim.combat;
+      if (!m || !c) return null;
+      return { mode: m.mode, phase: m.phase, time: m.time, remaining: m.remaining, hype: m.hype, spectacle: m.spectacle, teamScores: [...m.teamScores], winner: m.winner, standings: m.standings(c), bots: sim.brains.map((b) => ({ name: b.f.name, tier: b.tier, personality: b.personality.id, goal: b.goal, stats: { ...b.stats } })) };
+    },
+    rematch,
     selectWeapon: (slot: number) => collector.selectWeapon(slot),
     startRecording,
     stopRecording,

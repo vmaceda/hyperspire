@@ -124,20 +124,6 @@ Phase 3 uses slots 1 to 6 for the six weapons it ships (Prism Rail on 6). Phase 
 | 11 | Echo Repeater | Echo replays last 2 s of shots |
 | 12 | Drop Cannon | Beat-synced bonus damage |
 
-## Target drones (Phase 3) **[live]**
-
-Stand-ins until the Phase 4 bots (`src/ai/drone.ts`, debug panel: Target drones).
-
-| Value | Start |
-|---|---|
-| Count | 5 |
-| Think rate | 10 Hz, staggered |
-| Turn rate | 260°/s |
-| Reaction time | 0.45 s |
-| Aim error | 4° wandering |
-| Fire cone | 7° |
-| Sight range | 55 m |
-
 ## Generator (Phase 2)
 
 | Value | Start |
@@ -161,12 +147,43 @@ Stand-ins until the Phase 4 bots (`src/ai/drone.ts`, debug panel: Target drones)
 | Max attempts per seed | 24 **[live]** |
 | Render chunks | 32 m, about 2 m tessellation, baked vertex AO **[live]** |
 
-## Bots (Phase 4)
+## Bots (Phase 4) **[live]**
+
+`src/ai/bot.ts`, `botNav.ts`, `personalities.ts`; debug panel: Bots.
 
 | Value | Start |
 |---|---|
-| Brain think rate | 10 Hz, staggered |
-| Skill tiers | 1 to 8 |
+| Brain decisions | Every 6 ticks (10 Hz), staggered per bot; steering and aim every tick |
+| Skill tiers | 1 to 8, default 4; values interpolate linearly between tier 1 and tier 8 |
+| Reaction time | 0.8 s (T1) to 0.16 s (T8) |
+| Perception delay | 0.3 s to 0.04 s (32-tick history) |
+| Aim error | 11° to 1°, wandering |
+| Tracking lag / flick overshoot | 0.4 to 0.05 / 35% to 5% |
+| Projectile lead | 20% to 95% |
+| Turn rate | 160 to 720°/s |
+| Fire cone | 6° to 1° |
+| Evasion chance | 0% to 85% |
+| Item timing / combos | From tier 5 / from tier 6 |
+| Path cache | 512 routes |
+| Give up on a route | 12 s; re-path when knocked more than 4.5 m below it |
+| Weapon choice | Score by range, favourite +0.25, switch margin 0.15 |
+| Hunt the leader | 3+ frags ahead, within 45 m |
+| Bot count | Auto: map player count minus one (Duel: 1), up to 11 |
+
+## Match and Hype (Phase 4) **[live]**
+
+`src/game/match.ts`; debug panel: Match and Hype.
+
+| Value | Start |
+|---|---|
+| Countdown | 3 s |
+| Frenzy | 25 frags or 10 min |
+| Duel | 15 frags or 10 min |
+| Team Frenzy | 50 frags or 10 min; team kill or suicide -1 |
+| Hype per frag | 3, +8 air, +6 per extra multi-kill, +15 telefrag, +8 ends a 5+ streak, +10 comeback |
+| Hype per combo (Overload, Split) | 6 |
+| Hype decay | 0.4 per second |
+| Spectacle | 20 s; Low Gravity (40%) or Supply Drop (Prism Rail + power-up); 8 s cooldown |
 
 ## Game feel
 

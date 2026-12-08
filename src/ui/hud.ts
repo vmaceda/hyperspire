@@ -40,7 +40,7 @@ export class Hud {
     const root = document.createElement('div');
     root.className = 'hud';
     root.innerHTML = `
-      <div class="hud-brand">HYPERSPIRE <span>Phase 3 combat core</span></div>
+      <div class="hud-brand">HYPERSPIRE <span>Phase 4 bots and matches</span></div>
       <div class="hud-seed"></div>
       <div class="hud-crosshair"></div>
       <div class="hud-hints"></div>

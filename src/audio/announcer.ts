@@ -26,6 +26,22 @@ export const STREAKS: Record<number, string> = { 5: 'ON A TEAR', 10: 'UNTOUCHABL
  * Returned highest priority first.
  */
 export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
+  if (e.type === CombatEventType.Spectacle) {
+    // value = SpectacleId, flags 1 = start, 0 = end.
+    if (!(e.flags & 1)) return [{ text: 'The Foreman restores standard conditions.', voice: 'foreman', priority: 0 }];
+    return [
+      { text: SPECTACLE_CALLS[e.value] ?? 'SPECTACLE', voice: 'callout', priority: 5 },
+      { text: FOREMAN_SPECTACLES[e.value] ?? 'The crowd demands more.', voice: 'foreman', priority: 0 },
+    ];
+  }
+  if (e.type === CombatEventType.MatchPhase) {
+    // value = phase (1 live, 2 over), a = winner, flags 1 = team match.
+    if (e.value === 2) {
+      const won = e.flags & 1 ? false : e.a === viewer;
+      return [{ text: won ? 'The Foreman declares you champion of this spire.' : 'The Foreman calls time. Contestants, stand down.', voice: 'foreman', priority: 0 }];
+    }
+    return [];
+  }
   if (e.type !== CombatEventType.Frag) return [];
   const out: Callout[] = [];
   const mine = e.a === viewer && !(e.flags & EventFlag.Suicide);
@@ -51,6 +67,10 @@ const FOREMAN_FALLS = [
   'The Foreman thanks you for testing the lower decks.',
   'A bold route. A short one.',
 ];
+
+/** Spectacle banners, indexed by SpectacleId. */
+export const SPECTACLE_CALLS = ['LOW GRAVITY', 'SUPPLY DROP'];
+const FOREMAN_SPECTACLES = ['The crowd voted. Gravity lost.', 'The Foreman is feeling generous. Check the middle.'];
 
 export const FOREMAN_POWERUPS = ['Fury Core is live.', 'A contestant has gone Phase Cloak.', 'Jet Boots are in play.', 'Overshield secured.'];
 

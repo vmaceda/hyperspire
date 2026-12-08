@@ -2,7 +2,7 @@
 
 A browser-first, run-and-gun arena shooter in which every stage is generated from a seed you can share by voice, such as `NEON-FERRY-ORBIT-77`. It plays with keyboard and mouse, an Xbox controller or touch, and later ships to Steam, Steam Deck, Xbox (Edge) and mobile from one TypeScript codebase.
 
-**Status: Phase 3 (combat core).** Every load builds a fresh arena from a seed (today's Daily Seed by default) and drops you into a free-for-all against five target drones. Six weapons, each with an alt fire and a signature trick: Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance and Prism Rail. Also health, armour, power-ups, frags, respawns, a HUD with kill feed and scoreboard, synthesised sound and announcer v1. The drones are stand-ins; real bots with personalities arrive in Phase 4. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
+**Status: Phase 4 (bots and arena modes).** Every load builds a fresh arena from a seed (today's Daily Seed by default) and starts a match against bots: Frenzy (free-for-all), Duel (one on one) or Team Frenzy (RED vs BLUE), picked by the map's mode. Eight original contestants with their own personalities, signature moves and taunts, at skill tiers 1 to 8. A 3-2-1 countdown, a match clock and frag limit, a Hype meter that triggers spectacles (Low Gravity, Supply Drop), and a results screen with rematch. Six weapons with alt fires and signature tricks, power-ups, synthesised sound and an announcer. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
 
 ## Run it
 
@@ -52,11 +52,18 @@ You can switch device at any time; the on-screen hints change to match.
 - The seed screen (M) has Random, Daily Seed, Copy link and your recent seeds.
 - The debug panel's **Map generator** folder has the overlays, JSON export and the generator tunables.
 
+## Trying the bots and modes
+
+- `?mode=frenzy|duel|team` picks the mode (with the seed, as above). `?bots=N` sets the bot count (0 to 11) and `?tier=T` their skill (1 = beginner, 4 = default, 8 = expert).
+- The debug panel's **Bots** folder has count, tier, mixed tiers, shoot back and taunts; **Match and Hype** has the limits, countdown and every Hype weight. **Restart match** applies the changes.
+- Tab (or View) shows the scoreboard with each bot's role and tier. When the match ends, fire or Enter starts a rematch on the same arena and G builds a new one.
+- `pnpm bench:bots` runs headless duels between tiers (`--a 4 --b 2 --seeds 40 --minutes 3`).
+
 ## Trying the combat
 
 - Weapons lie on the map; walk over one to pick it up. A second Tally Pistol makes Twin Tally.
 - The tricks: punch an incoming projectile (parry); aim at your feet with the Doorbreaker (shotgun jump, about 4 m); bounce a Buzzhound blade three times and it homes; fire an Arc Orb and hit it with the beam (Overload); fire a prism shard with the Prism Rail's alt, then rail through it (five beams).
-- The debug panel has **Combat**, **Weapons**, **Target drones** (count, reaction, aim error, turn off shooting back) and **Audio** folders. **Restart match** applies drone changes.
+- The debug panel has **Combat**, **Weapons** and **Audio** folders.
 - Screen shake has a slider under **Camera and comfort**; Reduced Motion turns it off.
 
 ## Trying the movement
@@ -76,6 +83,7 @@ You can switch device at any time; the on-screen hints change to match.
 | `pnpm test` | Vitest unit tests |
 | `pnpm e2e` | Playwright smoke test against the production build (run `pnpm build` first) |
 | `pnpm typecheck` | TypeScript only |
+| `pnpm bench:bots` | Headless duels between bot tiers; prints wins, frags and accuracy (`--a`, `--b`, `--seeds`, `--minutes`) |
 | `pnpm seeds` | Generate 1,000 seeds headless and report failures, retries and timings (`--count`, `--mode`, `--theme`, `--budget`, `--out`) |
 
 ## Deploys

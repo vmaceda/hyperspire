@@ -291,6 +291,33 @@ html, body {
 .chud.dead .ch-cross, .chud.dead .ch-weapon { visibility: hidden; }
 .ch-board { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: none; background: rgba(5,6,12,.88); border: 1px solid #2a2f3d; padding: 14px 18px; border-radius: 8px; }
 .ch-board.show { display: block; }
+.ch-board small, .ch-results small { font-size: 10px; letter-spacing: .12em; color: #8a93b8; font-weight: 600; margin-left: 6px; }
+.ch-feed div.taunt { font-weight: 500; font-style: italic; color: #e8ecff; }
+.ch-match { position: absolute; top: calc(44px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ch-clock { font-size: 13px; font-weight: 800; letter-spacing: .16em; color: #fff; }
+.ch-teams { display: flex; gap: 10px; font-weight: 900; font-size: 18px; }
+.ch-teams span { padding: 2px 10px; border-radius: 3px; background: rgba(5,6,12,.6); }
+.ch-teams .t0 { color: #ff4a5a; } .ch-teams .t1 { color: #3ab4ff; }
+.ch-teams .mine { outline: 1px solid currentColor; }
+.ch-hype { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 800; letter-spacing: .2em; color: #ff3af0; }
+.ch-hype .bar { width: 140px; height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+.ch-hype .bar div { height: 100%; background: linear-gradient(90deg, #ff3af0, #fff27a); transition: width .2s; }
+.ch-hype.hot .bar div { box-shadow: 0 0 10px #fff27a; }
+.ch-hype.spect { color: #fff27a; }
+.ch-hype.spect .bar div { background: #fff27a; }
+.ch-count { position: absolute; top: 34%; left: 50%; transform: translateX(-50%); font-size: 96px; font-weight: 900; color: #fff; text-shadow: 0 0 30px var(--magenta); pointer-events: none; }
+.ch-count.pop { animation: ch-count .9s ease-out; }
+@keyframes ch-count { 0% { transform: translateX(-50%) scale(1.8); opacity: 0; } 20% { transform: translateX(-50%) scale(1); opacity: 1; } 100% { opacity: .9; } }
+.ch-results { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; background: rgba(5,6,12,.78); pointer-events: none; }
+.ch-results.show { display: flex; }
+.ch-results h1 { font-size: 54px; font-weight: 900; letter-spacing: .14em; color: #fff; margin: 0; text-shadow: 0 0 24px var(--magenta); }
+.ch-results h2 { font-size: 15px; letter-spacing: .25em; color: #b9c1e6; margin: 6px 0 16px; }
+.ch-results table { border-collapse: collapse; font-size: 15px; }
+.ch-results th { font-size: 11px; letter-spacing: .18em; color: #8a93b8; padding: 4px 14px; text-align: left; }
+.ch-results td { padding: 4px 14px; font-weight: 700; }
+.ch-results tr.me td { background: rgba(255,255,255,.1); }
+.ch-results .hint { margin-top: 18px; font-size: 13px; letter-spacing: .25em; color: #fff27a; min-height: 1em; }
+.chud.over .ch-cross, .chud.over .ch-weapon, .chud.over .ch-dead, .chud.over .ch-board { visibility: hidden; }
 .ch-board table { border-collapse: collapse; font-size: 15px; }
 .ch-board th { font-size: 11px; letter-spacing: .18em; color: #8a93b8; padding: 4px 14px; text-align: left; }
 .ch-board td { padding: 5px 14px; font-weight: 700; }

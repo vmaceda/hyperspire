@@ -136,8 +136,10 @@ export class Match {
       else if (e.type === E.Overload || e.type === E.Split) this.addHype(h.combo);
     }
     if (this.hypeCooldown > 0) this.hypeCooldown = Math.max(0, this.hypeCooldown - dt);
-    this.hype = Math.max(0, this.hype - h.decay * dt);
+    // Check the meter before it decays: addHype clamps at 100, so decaying first would
+    // leave it a hair under the threshold and a spectacle could never start.
     if (h.enabled && this.hype >= 100 && this.spectacle < 0) this.startSpectacle(sys);
+    else this.hype = Math.max(0, this.hype - h.decay * dt);
     if (this.spectacle >= 0) {
       this.spectacleT -= dt;
       if (this.spectacleT <= 0) this.endSpectacle(sys);

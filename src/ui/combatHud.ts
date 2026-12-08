@@ -1,8 +1,11 @@
 /**
- * Combat HUD (Phase 3): health and armour, power-up timers, ammo and weapon bar (tap a
- * slot on touch to switch), per-weapon crosshair with charge ring, hit markers (normal,
- * headshot, frag), damage direction, kill feed, frag count and rank, announcer banner
- * and Foreman subtitles, death screen and the scoreboard (Tab / View).
+ * Combat HUD: health and armour, power-up timers, ammo and weapon bar (tap a slot on
+ * touch to switch), per-weapon crosshair with charge ring, hit markers (normal, headshot,
+ * frag), damage direction, kill feed with bot taunts, frag count and rank, announcer
+ * banner and Foreman subtitles, death screen and the scoreboard (Tab / View).
+ *
+ * Phase 4 adds the match strip (clock, frag limit, team scores, Hype meter and active
+ * spectacle), the warm-up countdown and the results screen.
  *
  * DOM writes happen only when a value changes.
  */
@@ -11,6 +14,21 @@ import { POWERUP_NAMES, WEAPON_IDS, WEAPON_INFO } from '../game/combat/config';
 import { CombatEventType as E, EventFlag, type CombatEvent, type Fighter } from '../game/combat/types';
 import type { Callout } from '../audio/announcer';
 import { fighterColor } from '../render/combatView';
+import { MatchPhase, SPECTACLE_NAMES, type Match } from '../game/match';
+
+/** What the HUD may show about a contestant beyond the combat state (bots only). */
+export interface SeatInfo {
+  role: string;
+  tier: number;
+  taunts: readonly string[];
+}
+
+export const TEAM_NAMES = ['RED', 'BLUE'];
+
+const clock = (s: number): string => {
+  const t = Math.max(0, Math.ceil(s));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+};
 
 const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 const ordinal = (n: number): string => {
@@ -30,6 +48,10 @@ export class CombatHud {
   private feed: { html: string; t: number }[] = [];
   private killer = '';
   private killerWeapon = '';
+  /** Bot seat info by fighter id (null for the player). */
+  seat: (id: number) => SeatInfo | null = () => null;
+  private fightT = 0;
+  private lastPhase = -1;
 
   constructor(
     parent: HTMLElement,
@@ -53,10 +75,13 @@ export class CombatHud {
       <div class="ch-sub"></div>
       <div class="ch-status"></div>
       <div class="ch-dead"><div class="ch-dead-by"></div><div class="ch-dead-hint">Press fire to respawn</div></div>
-      <div class="ch-board"></div>`;
+      <div class="ch-board"></div>
+      <div class="ch-match"><div class="ch-clock"></div><div class="ch-teams"></div><div class="ch-hype"><div class="bar"><div></div></div><span></span></div></div>
+      <div class="ch-count"></div>
+      <div class="ch-results"></div>`;
     parent.appendChild(root);
     this.root = root;
-    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board']) {
+    for (const k of ['cross', 'reticle', 'charge', 'hit', 'hurt', 'hp', 'ar', 'pu', 'ammo', 'wname', 'slots', 'score', 'feed', 'banner', 'sub', 'status', 'dead', 'dead-by', 'board', 'match', 'clock', 'teams', 'hype', 'count', 'results']) {
       this.el[k] = root.querySelector(`.ch-${k}`) as HTMLElement;
     }
     this.el.slots!.addEventListener('pointerdown', (e) => {
@@ -90,7 +115,15 @@ export class CombatHud {
 
   /** Feed combat events (after each sim step). */
   onEvent(e: CombatEvent, sys: CombatSystem, me: number): void {
-    if (e.type === E.Hit && e.a === me && e.b !== me) {
+    if (e.type === E.Taunt) {
+      const f = sys.fighters[e.a];
+      const line = f ? this.seat(f.id)?.taunts[e.value] : undefined;
+      if (f && line) {
+        this.feed.unshift({ html: `<div class="taunt"><span style="color:${hex(fighterColor(f))}">${f.name}</span> “${line}”</div>`, t: 4 });
+        if (this.feed.length > 5) this.feed.length = 5;
+        this.last.feed = '';
+      }
+    } else if (e.type === E.Hit && e.a === me && e.b !== me) {
       this.hitT = 0.18;
       if (this.hitKind !== 'frag') this.hitKind = e.flags & EventFlag.Head ? 'head' : 'hit';
     } else if (e.type === E.Frag) {
@@ -226,9 +259,83 @@ export class CombatHud {
     // ---- Scoreboard ----
     this.el.board!.classList.toggle('show', showBoard);
     if (showBoard) {
-      const rows = ranked.map((f, i) => `<tr class="${f === me ? 'me' : ''}"><td>${i + 1}</td><td style="color:${hex(fighterColor(f))}">${f.id === me.id ? 'YOU' : f.name}</td><td>${f.frags}</td><td>${f.deaths}</td><td>${f.streak}</td></tr>`).join('');
-      const board = `<table><tr><th></th><th>CONTESTANT</th><th>FRAGS</th><th>DEATHS</th><th>STREAK</th></tr>${rows}</table>`;
+      const board = this.table(ranked, me, true);
       this.set('board', board, () => (this.el.board!.innerHTML = board));
     }
+  }
+
+  /** Standings table; `streak` adds the live streak column (scoreboard, not results). */
+  private table(ranked: Fighter[], me: Fighter, streak: boolean): string {
+    const rows = ranked
+      .map((f, i) => {
+        const si = this.seat(f.id);
+        const who = si ? `<small>${si.role} · T${si.tier}</small>` : '';
+        const team = f.team >= 0 ? `<td style="color:${hex(fighterColor(f))}">${TEAM_NAMES[f.team]}</td>` : '';
+        return `<tr class="${f === me ? 'me' : ''}"><td>${i + 1}</td><td style="color:${hex(fighterColor(f))}">${f.name} ${who}</td>${team}<td>${f.frags}</td><td>${f.deaths}</td>${streak ? `<td>${f.streak}</td>` : ''}</tr>`;
+      })
+      .join('');
+    const teamTh = ranked.some((f) => f.team >= 0) ? '<th>TEAM</th>' : '';
+    return `<table><tr><th></th><th>CONTESTANT</th>${teamTh}<th>FRAGS</th><th>DEATHS</th>${streak ? '<th>STREAK</th>' : ''}</tr>${rows}</table>`;
+  }
+
+  /** Match strip, countdown and results. Call every frame after update(). */
+  updateMatch(m: Match, sys: CombatSystem, me: Fighter, dt: number): void {
+    const lim = m.limits;
+    // ---- Clock and limit ----
+    let clk: string;
+    if (m.phase === MatchPhase.Warmup) clk = 'GET READY';
+    else if (m.phase === MatchPhase.Over) clk = 'MATCH OVER';
+    else clk = `${lim.timeLimit > 0 ? clock(m.remaining) : clock(m.time)}${lim.fragLimit > 0 ? ` · FIRST TO ${lim.fragLimit}` : ''}`;
+    this.set('clock', clk, () => (this.el.clock!.textContent = clk));
+    const teams = m.team
+      ? `<span class="t0 ${me.team === 0 ? 'mine' : ''}">${TEAM_NAMES[0]} ${m.teamScores[0]}</span><span class="t1 ${me.team === 1 ? 'mine' : ''}">${m.teamScores[1]} ${TEAM_NAMES[1]}</span>`
+      : '';
+    this.set('teams', teams, () => (this.el.teams!.innerHTML = teams));
+
+    // ---- Hype meter: fills toward a spectacle; shows the spectacle while it runs ----
+    const spect = m.spectacle >= 0;
+    const pct = spect ? (m.spectacleT / m.t.hype.spectacleTime) * 100 : m.hype;
+    const hk = `${spect ? m.spectacle : -1}|${Math.round(pct)}|${m.t.hype.enabled}`;
+    this.set('hype', hk, () => {
+      this.el.hype!.style.display = m.t.hype.enabled ? '' : 'none';
+      (this.el.hype!.querySelector('.bar div') as HTMLElement).style.width = `${pct}%`;
+      this.el.hype!.querySelector('span')!.textContent = spect ? `${SPECTACLE_NAMES[m.spectacle]} ${Math.ceil(m.spectacleT)}` : 'HYPE';
+      this.el.hype!.classList.toggle('spect', spect);
+      this.el.hype!.classList.toggle('hot', !spect && m.hype >= 75);
+    });
+
+    // ---- Countdown: 3 2 1, then FIGHT for a moment ----
+    if (m.phase !== this.lastPhase) {
+      if (m.phase === MatchPhase.Live && this.lastPhase === MatchPhase.Warmup) this.fightT = 0.9;
+      this.lastPhase = m.phase;
+    }
+    this.fightT = Math.max(0, this.fightT - dt);
+    const count = m.phase === MatchPhase.Warmup ? String(Math.max(1, Math.ceil(m.t.warmup - m.phaseT))) : this.fightT > 0 ? 'FIGHT' : '';
+    this.set('count', count, () => {
+      this.el.count!.textContent = count;
+      this.el.count!.classList.remove('pop');
+      void this.el.count!.offsetWidth;
+      if (count) this.el.count!.classList.add('pop');
+    });
+
+    // ---- Results ----
+    const over = m.phase === MatchPhase.Over;
+    const ready = over && m.phaseT >= 2;
+    let res = '';
+    if (over) {
+      const ranked = m.standings(sys).map((id) => sys.fighters[id]!);
+      let head: string;
+      if (m.team) head = m.winner < 0 ? 'DRAW' : `${TEAM_NAMES[m.winner]} TEAM WINS${me.team === m.winner ? ' · VICTORY' : ''}`;
+      else if (m.winner < 0) head = 'DRAW';
+      else head = m.winner === me.id ? 'VICTORY' : `${sys.fighters[m.winner]!.name} WINS`;
+      const place = ranked.indexOf(me) + 1;
+      const sub = m.team ? `${TEAM_NAMES[0]} ${m.teamScores[0]} · ${m.teamScores[1]} ${TEAM_NAMES[1]}` : `You placed ${ordinal(place)} of ${ranked.length}`;
+      res = `<h1>${head}</h1><h2>${sub}</h2>${this.table(ranked, me, false)}<div class="hint">${ready ? 'FIRE / ENTER: REMATCH · G: NEW ARENA' : ''}</div>`;
+    }
+    this.set('results', res, () => {
+      this.el.results!.innerHTML = res;
+      this.el.results!.classList.toggle('show', over);
+    });
+    this.root.classList.toggle('over', over);
   }
 }
