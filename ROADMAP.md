@@ -37,6 +37,17 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 - `pnpm seeds`: headless batch CLI (`tools/seed-batch.ts`); CI runs 200 Frenzy seeds and 50 of each other mode on every push.
 - Tests: generator invariants for every mode (determinism, golden hash, reachability, no traps, loops, layers, sightlines, landmark, fairness, pads re-simulated, JSON round trip) and a browser smoke test that checks the worker's map matches Node's.
 
+Measured at the end of Phase 2 (Node 22, one desktop-class container core; `pnpm seeds`):
+
+| Batch | Failed | Need more than 5 retries | First-attempt pass | Time mean / p50 / p95 / max (ms) |
+|---|---|---|---|---|
+| Frenzy, 1,000 seeds | 0 | 0 | 87.6% | 240 / 219 / 409 / 1,085 |
+| Duel, 200 seeds | 0 | 0 | 90.5% | 104 / 93 / 173 / 421 |
+| Team Frenzy, 200 seeds | 0 | 0 | 82.0% | 479 / 436 / 897 / 1,591 |
+| Gauntlet, 200 seeds | 0 | 0 | 63.5% | 512 / 421 / 1,075 / 1,557 |
+
+In the browser worker (headless Chromium), a Frenzy map takes about 170 to 650 ms to generate plus 20 to 100 ms to mesh. Not yet measured on a phone.
+
 ## Phase 1 deliverables
 
 - `src/world/level.ts`, `src/world/collision.ts`: level format (boxes, ramps, pads, rings, anchors, teleporters, signs) merged into one BVH (three-mesh-bvh) for capsule collision, raycasts and line of sight.
