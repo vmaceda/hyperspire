@@ -5,6 +5,18 @@
 import GUI from 'lil-gui';
 import type { Config } from '../core/config';
 import type { MovementTunables } from '../game/movement/tunables';
+import type { GenTunables } from '../world/gen/config';
+
+export interface MapActions {
+  regenerate: () => void;
+  newSeed: () => void;
+  seedScreen: () => void;
+  exportJson: () => void;
+  nav: boolean;
+  heatmap: boolean;
+  sightlines: boolean;
+  onOverlay: () => void;
+}
 
 export interface DebugActions {
   respawn: () => void;
@@ -19,9 +31,30 @@ export interface DebugActions {
 export class DebugPanel {
   readonly gui: GUI;
 
-  constructor(cfg: Config, mv: MovementTunables, actions: DebugActions, onNoclip: (on: boolean) => void) {
+  constructor(cfg: Config, mv: MovementTunables, actions: DebugActions, onNoclip: (on: boolean) => void, map?: { actions: MapActions; gen: GenTunables }) {
     this.gui = new GUI({ title: 'HYPERSPIRE debug (F1)', width: 320 });
     const g = this.gui;
+
+    if (map) {
+      const mf = g.addFolder('Map generator');
+      const a = map.actions;
+      mf.add(a, 'regenerate').name('Regenerate this seed');
+      mf.add(a, 'newSeed').name('New random seed (G)');
+      mf.add(a, 'seedScreen').name('Seed screen (M)');
+      mf.add(a, 'exportJson').name('Export map JSON');
+      mf.add(a, 'nav').name('Nav graph overlay (7)').listen().onChange(a.onOverlay);
+      mf.add(a, 'heatmap').name('Item heatmap (8)').listen().onChange(a.onOverlay);
+      mf.add(a, 'sightlines').name('Sightline lanes (9)').listen().onChange(a.onOverlay);
+      const gt = mf.addFolder('Generator tunables (apply on regenerate)');
+      gt.add(map.gen, 'maxSightline', 30, 120, 1).name('Max sightline (m)');
+      gt.add(map.gen, 'spawnFairness', 0.05, 0.5, 0.01).name('Spawn fairness band');
+      gt.add(map.gen, 'landmarkVisibility', 0, 1, 0.05).name('Landmark visibility (rooms)');
+      gt.add(map.gen, 'minLayers', 1, 5, 1).name('Min height layers');
+      gt.add(map.gen, 'forceIterations', 20, 400, 10).name('Layout iterations');
+      gt.add(map.gen, 'spaceMargin', 1, 4, 1).name('Room margin (cells)');
+      gt.add(map.gen, 'maxAttempts', 1, 48, 1).name('Max attempts');
+      gt.close();
+    }
 
     const sandbox = g.addFolder('Sandbox');
     sandbox.add(actions, 'respawn').name('Respawn (R)');

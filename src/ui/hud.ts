@@ -38,7 +38,7 @@ export class Hud {
     const root = document.createElement('div');
     root.className = 'hud';
     root.innerHTML = `
-      <div class="hud-brand">HYPERSPIRE <span>Phase 1 movement sandbox</span></div>
+      <div class="hud-brand">HYPERSPIRE <span>Phase 2 generated arenas</span></div>
       <div class="hud-seed"></div>
       <div class="hud-crosshair"></div>
       <div class="hud-hints"></div>
@@ -65,7 +65,7 @@ export class Hud {
   }
 
   setMap(name: string): void {
-    this.mapEl.textContent = `MAP ${name}`;
+    this.mapEl.textContent = name;
   }
 
   setPrompt(show: boolean): void {
@@ -117,7 +117,7 @@ export class Hud {
       ['Harpoon (hold)', glyphFor(Action.Fire, device, b)],
       ['Blink Disc', glyphFor(Action.Blink, device, b)],
     ];
-    if (device === 'kbm') rows.push(['Respawn', 'R'], ['Debug / perf', 'F1 / F3'], ['Noclip', 'N'], ['Hide help', 'H']);
+    if (device === 'kbm') rows.push(['Respawn (next spawn)', 'R'], ['New seed / seed screen', 'G / M'], ['Overlays: nav, heat, sight', '7 / 8 / 9'], ['Debug / perf', 'F1 / F3'], ['Noclip', 'N'], ['Hide help', 'H']);
     if (device === 'gamepad') rows.push(['Respawn', 'Y'], ['Perf overlay', 'Hold View 2 s']);
     this.hintsEl.innerHTML = rows.map(([a, g]) => `<div><b>${g}</b> ${a}</div>`).join('');
     this.hintsEl.dataset.device = device;

@@ -1,3 +1,4 @@
+/** Dev: generate one attempt leniently (no sightline or landmark checks) and print the first failures. */
 import { attemptGenerate } from '../../src/world/gen/generate';
 import { genTunables } from '../../src/world/gen/config';
 const [seed = 'PEBBLE-TITAN-HAWK-18', att = '0'] = process.argv.slice(2);

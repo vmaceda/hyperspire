@@ -1,8 +1,10 @@
 /**
- * HYPERSPIRE entry point (Phase 1: movement sandbox).
+ * HYPERSPIRE entry point (Phase 2: generated maps).
  *
- * Wires the fixed-step loop, input layer, the movement simulation on the hand-built
- * MOVEMENT LAB map, the renderer, HUD, debug panel and performance overlay. The
+ * Wires the fixed-step loop, input layer, the movement simulation, the renderer, HUD,
+ * debug panel and performance overlay. The map is generated in a Web Worker from the
+ * URL's seed (?seed=&mode=&theme=; the Daily Seed by default), or is the hand-built
+ * MOVEMENT LAB with ?map=lab. Maps swap in place (G new seed, M seed screen). The
  * simulation (`GameSim`) touches only plain data; everything visual reads from it.
  */
 import './style.css';
@@ -27,8 +29,16 @@ import { PerfOverlay } from './ui/perfOverlay';
 import { DebugPanel, type DebugActions } from './ui/debugPanel';
 import { Hud } from './ui/hud';
 import * as THREE from 'three';
-
-export const GENERATOR_VERSION = 0;
+import { buildChunks, type MeshChunk } from './render/mapMesh';
+import { DebugOverlays, ItemsView } from './render/mapOverlays';
+import { generateInWorker } from './world/gen/client';
+import { genTunables } from './world/gen/config';
+import { LAB_PALETTE, THEMES, type ThemePalette } from './world/gen/themes';
+import type { GeneratedMap, ModeId, ThemeId } from './world/gen/types';
+import type { LevelDef } from './world/level';
+import { dailySeed, normalizeSeed, randomSeed } from './core/seed';
+import { mapUrl, rememberSeed, SeedScreen, type MapChoice } from './ui/seedScreen';
+import type { MapActions } from './ui/debugPanel';
 
 const app = document.getElementById('app')!;
 const platform = detectPlatform();
@@ -42,9 +52,23 @@ renderer.setupEnvironment();
 
 // ---- Simulation --------------------------------------------------------------------
 const MOVEMENT_DEFAULTS = structuredClone(movementTunables);
-const sim = new GameSim(MOVEMENT_LAB, movementTunables, config.flyer);
-const levelView = new LevelView(MOVEMENT_LAB, sim.world.geometry, movementTunables.gravity);
-renderer.scene.add(levelView.root);
+// Replaced on every map load (applyLevel); everything below reads the current ones.
+let sim!: GameSim;
+let levelView!: LevelView;
+let items: ItemsView | null = null;
+let overlays: DebugOverlays | null = null;
+let currentMap: GeneratedMap | null = null;
+let spawnIndex = 0;
+let mapReady = false;
+const MODES: ModeId[] = ['duel', 'frenzy', 'team', 'gauntlet'];
+const THEME_IDS = Object.keys(THEMES) as ThemeId[];
+const modeParam = params.get('mode') as ModeId | null;
+const themeParam = params.get('theme') as ThemeId | null;
+let choice: MapChoice = {
+  seed: normalizeSeed(params.get('seed') ?? '') || dailySeed(),
+  mode: modeParam && MODES.includes(modeParam) ? modeParam : 'frenzy',
+  theme: themeParam && THEME_IDS.includes(themeParam) ? themeParam : undefined,
+};
 
 // ---- Input -------------------------------------------------------------------------
 const collector = new InputCollector(defaultBindings(), config.input);
@@ -61,7 +85,7 @@ let playback: ReplayPlayer | null = null;
 
 function startRecording(): void {
   playback = null;
-  recorder.begin(MOVEMENT_LAB.name, sim.snapshot());
+  recorder.begin(sim.level.name, sim.snapshot());
 }
 function stopRecording(): void {
   const r = recorder.end();
@@ -95,10 +119,16 @@ let events = 0;
 let landSpeed = 0;
 let stepUp = 0;
 
-function respawn(): void {
+function respawn(next = false): void {
   playback = null;
   sim.setNoclip(false);
   debugActions.noclip = false;
+  // Generated maps: R cycles through the spawn points.
+  if (next && currentMap && currentMap.spawns.length) {
+    spawnIndex = (spawnIndex + 1) % currentMap.spawns.length;
+    const sp = currentMap.spawns[spawnIndex]!;
+    sim.level.spawn = { pos: [sp.pos[0], sp.pos[1], sp.pos[2]], yaw: sp.yaw };
+  }
   sim.controller.respawn(sim.player);
   Object.assign(sim.prev, sim.player);
 }
@@ -126,10 +156,9 @@ function simStep(dt: number): void {
 
 // ---- UI ----------------------------------------------------------------------------
 const hud = new Hud(app);
-hud.setMap(MOVEMENT_LAB.name);
 const perf = new PerfOverlay(app, BUDGETS[platform.id]);
 const debugActions: DebugActions = {
-  respawn,
+  respawn: () => respawn(),
   noclip: false,
   record: startRecording,
   stopRecord: stopRecording,
@@ -140,7 +169,95 @@ const debugActions: DebugActions = {
     panel.gui.controllersRecursive().forEach((c) => c.updateDisplay());
   },
 };
-const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim.setNoclip(on));
+const mapActions: MapActions = {
+  regenerate: () => void loadMap(choice),
+  newSeed: () => void loadMap({ ...choice, seed: randomSeed() }),
+  seedScreen: () => seedScreen.toggle(),
+  exportJson,
+  nav: false,
+  heatmap: false,
+  sightlines: false,
+  onOverlay: () => overlays?.set(mapActions),
+};
+const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim.setNoclip(on), { actions: mapActions, gen: genTunables });
+const seedScreen = new SeedScreen(app, () => choice, (c) => {
+  seedScreen.toggle(false);
+  void loadMap(c);
+});
+
+function exportJson(): void {
+  if (!currentMap) return;
+  const blob = new Blob([JSON.stringify(currentMap)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `hyperspire-${currentMap.seed}-${currentMap.blueprint.mode}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// ---- Map loading -------------------------------------------------------------------
+const loading = document.createElement('div');
+loading.className = 'loading';
+app.appendChild(loading);
+
+function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette, map: GeneratedMap | null, label: string): void {
+  if (levelView) {
+    renderer.scene.remove(levelView.root);
+    levelView.dispose();
+  }
+  if (items) renderer.scene.remove(items.root);
+  if (overlays) renderer.scene.remove(overlays.root);
+  playback = null;
+  sim = new GameSim(level, movementTunables, config.flyer);
+  debugActions.noclip = false;
+  levelView = new LevelView(level, chunks, movementTunables.gravity, palette);
+  renderer.scene.add(levelView.root);
+  items = map ? new ItemsView(map) : null;
+  overlays = map ? new DebugOverlays(map) : null;
+  if (items) renderer.scene.add(items.root);
+  if (overlays) {
+    renderer.scene.add(overlays.root);
+    overlays.set(mapActions);
+  }
+  renderer.scene.background = new THREE.Color(palette.sky);
+  if (renderer.scene.fog instanceof THREE.FogExp2) renderer.scene.fog.color.setHex(palette.fog);
+  currentMap = map;
+  spawnIndex = 0;
+  hud.setMap(label);
+}
+
+let loadSeq = 0;
+async function loadMap(c: MapChoice, push = true): Promise<void> {
+  const seq = ++loadSeq;
+  choice = c;
+  mapReady = false;
+  loading.style.display = 'flex';
+  loading.innerHTML = `GENERATING<small>${c.seed} · ${c.mode.toUpperCase()}</small>`;
+  if (push) history.replaceState(null, '', mapUrl(c));
+  try {
+    const r = await generateInWorker(c.seed, c.mode, c.theme, structuredClone(genTunables));
+    if (seq !== loadSeq) return;
+    const m = r.map;
+    const theme = THEMES[m.blueprint.theme];
+    applyLevel(m.level, r.chunks, theme, m, `${m.seed} · ${m.blueprint.mode.toUpperCase()} · ${theme.name}`);
+    m.stats.totalMs = r.genMs;
+    genTimes = { genMs: r.genMs, meshMs: r.meshMs };
+    rememberSeed(m.seed);
+    loading.style.display = 'none';
+    mapReady = true;
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    loading.innerHTML = `GENERATION FAILED<small>${e instanceof Error ? e.message : String(e)} · loading MOVEMENT LAB</small>`;
+    loadLab();
+    setTimeout(() => (loading.style.display = 'none'), 2500);
+  }
+}
+let genTimes = { genMs: 0, meshMs: 0 };
+
+function loadLab(): void {
+  applyLevel(MOVEMENT_LAB, buildChunks(MOVEMENT_LAB), LAB_PALETTE, null, 'MAP MOVEMENT LAB');
+  mapReady = true;
+}
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
@@ -152,8 +269,19 @@ window.addEventListener('keydown', (e) => {
     panel.toggle();
   } else if (e.repeat) {
     return;
+  } else if (seedScreen.open) {
+    return;
   } else if (e.code === 'KeyR') {
-    respawn();
+    respawn(true);
+  } else if (e.code === 'KeyG') {
+    void loadMap({ ...choice, seed: randomSeed() });
+  } else if (e.code === 'KeyM') {
+    e.preventDefault();
+    seedScreen.toggle();
+  } else if (e.code === 'Digit7' || e.code === 'Digit8' || e.code === 'Digit9') {
+    const k = e.code === 'Digit7' ? 'nav' : e.code === 'Digit8' ? 'heatmap' : 'sightlines';
+    mapActions[k] = !mapActions[k];
+    overlays?.set(mapActions);
   } else if (e.code === 'KeyN') {
     debugActions.noclip = !debugActions.noclip;
     sim.setNoclip(debugActions.noclip);
@@ -255,6 +383,7 @@ const driver = new FrameDriver((frameDt, now) => {
   eyePos.set(pose.x, pose.y, pose.z);
   const anchor = sim.noclip ? -1 : sim.controller.harpoonTarget(p);
   levelView.update(p, eyePos, now / 1000, anchor);
+  items?.update(now / 1000);
   renderer.render(pose);
 
   const device = collector.lastDevice;
@@ -295,6 +424,9 @@ const driver = new FrameDriver((frameDt, now) => {
   );
 });
 
+if (params.get('map') === 'lab') loadLab();
+else await loadMap(choice);
+loading.style.display = mapReady && currentMap ? 'none' : loading.style.display;
 driver.start();
 if (params.has('perf')) perf.toggle(true);
 
@@ -319,8 +451,19 @@ Object.assign(window, {
     platform,
     config,
     tunables: movementTunables,
-    respawn,
-    sim,
+    respawn: () => respawn(),
+    get sim() {
+      return sim;
+    },
+    get ready() {
+      return mapReady;
+    },
+    get map() {
+      const m = currentMap;
+      if (!m) return null;
+      return { seed: m.seed, mode: m.blueprint.mode, theme: m.blueprint.theme, hash: m.hash, attempt: m.attempt, stats: m.stats, items: m.items.length, spawns: m.spawns.length, ...genTimes };
+    },
+    loadMap: (c: MapChoice) => loadMap(c),
     startRecording,
     stopRecording,
     playReplay,

@@ -1,9 +1,11 @@
 /**
  * Smoke test: boot the production build into the movement sandbox, move the player
  * with keyboard, an emulated Xbox controller and emulated touch, check that a live
- * replay reproduces the run, and fail on any console error.
+ * replay reproduces the run, and fail on any console error. Then generate a seeded
+ * map in the browser's worker and check it hashes the same as in Node.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { generateMap } from '../../src/world/gen/generate';
 
 interface Cam {
   x: number;
@@ -54,7 +56,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
   });
   page.on('pageerror', (e) => errors.push(String(e)));
 
-  await page.goto('./?perf&quality=low');
+  await page.goto('./?map=lab&perf&quality=low');
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 30, null, { timeout: 30_000 });
 
   // The hand-built sandbox map is loaded and named in the HUD.
@@ -152,7 +154,7 @@ test('boots, renders, and all three input devices move the camera', async ({ pag
 });
 
 test('a replay recorded live in the browser reproduces the run exactly', async ({ page }) => {
-  await page.goto('./?quality=low');
+  await page.goto('./?map=lab&quality=low');
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 10, null, { timeout: 30_000 });
   await page.evaluate(() => (window as any).__HYPERSPIRE__.startRecording());
   await page.keyboard.down('KeyW');
@@ -179,7 +181,7 @@ test('a replay recorded live in the browser reproduces the run exactly', async (
 });
 
 test('simulation keeps a 60 Hz tick rate at a 30 fps render cap', async ({ page }) => {
-  await page.goto('./?quality=low');
+  await page.goto('./?map=lab&quality=low');
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.tick > 10);
   await page.waitForTimeout(1500);
   const fps = await page.evaluate(() => (window as any).__HYPERSPIRE__.stats.fps as number);
@@ -195,4 +197,40 @@ test('simulation keeps a 60 Hz tick rate at a 30 fps render cap', async ({ page 
   // Software rendering on CI can drop frames; the loop must still keep sim time.
   expect(hz).toBeGreaterThan(50);
   expect(hz).toBeLessThan(66);
+});
+
+test('a seeded map generates in the worker with the same hash as in Node', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  const seed = 'PEBBLE-TITAN-HAWK-18';
+  const golden = generateMap(seed, { mode: 'frenzy' });
+
+  await page.goto(`./?seed=${seed}&mode=frenzy&quality=low`);
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.ready === true, null, { timeout: 60_000 });
+  const map = await page.evaluate(() => (window as any).__HYPERSPIRE__.map);
+  expect(map.seed).toBe(seed);
+  expect(map.hash).toBe(golden.hash);
+  expect(map.items).toBe(golden.items.length);
+  expect(map.spawns).toBe(golden.spawns.length);
+  await expect(page.locator('.hud-seed')).toContainText(seed);
+
+  // The player stands at the first spawn and can move.
+  await waitTicks(page, 20);
+  const before = await cam(page);
+  expect(Math.hypot(before.x - golden.spawns[0]!.pos[0], before.z - golden.spawns[0]!.pos[2])).toBeLessThan(1.5);
+  await page.keyboard.down('KeyW');
+  await waitTicks(page, 30);
+  await page.keyboard.up('KeyW');
+  expect(dist(before, await cam(page))).toBeGreaterThan(0.5);
+
+  // G swaps to a new random seed in place; M opens the seed screen.
+  await page.keyboard.press('KeyG');
+  await page.waitForFunction((s) => (window as any).__HYPERSPIRE__.ready && (window as any).__HYPERSPIRE__.map?.seed !== s, seed, { timeout: 60_000 });
+  expect(new URL(page.url()).searchParams.get('seed')).not.toBe(seed);
+  await page.keyboard.press('KeyM');
+  await expect(page.locator('.seed-screen')).toHaveClass(/open/);
+  expect(errors).toEqual([]);
 });

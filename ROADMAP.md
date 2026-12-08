@@ -11,15 +11,33 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 | Phase | Scope | Accept when | Status |
 |---|---|---|---|
 | 0. Foundation | Repo scaffold, fixed-timestep loop, seeded RNG, input abstraction (keyboard and mouse, controller, touch), debug panel, performance overlay, CI and preview deploys | A test scene runs at 60 fps on desktop and a mid-range phone; keyboard, controller and touch all move a debug camera | Approved |
-| 1. Movement sandbox | Kinematic controller (run, air control, jump, double jump, dodge, wall dodge, slide, mantle, step-up), jump pads, boost rings, harpoon anchors, Blink Disc, graybox test map, all tunable live | Dodge chains, wall dodges and slides feel crisp; movement identical at 30, 60 and 144 fps (automated replay test) | Not started |
-| 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Not started |
+| 1. Movement sandbox | Kinematic controller (run, air control, jump, double jump, dodge, wall dodge, slide, mantle, step-up), jump pads, boost rings, harpoon anchors, Blink Disc, graybox test map, all tunable live | Dodge chains, wall dodges and slides feel crisp; movement identical at 30, 60 and 144 fps (automated replay test) | Approved |
+| 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Awaiting approval |
 | 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Not started |
 | 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Not started |
 | 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Not started |
 | 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Not started |
 | 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Not started |
 
-## Phase 1 deliverables (this phase)
+## Phase 2 deliverables (this phase)
+
+- `src/world/gen/`: the generator pipeline (see the comment at the top of `generate.ts`).
+  - **Blueprint and grammar** (`grammar.ts`): mode, theme, player count and room count from the seed; a macro graph grown by START, SUBDIVIDE, CHORD and PERCH rules until arena modes have at least two independent loops. Gauntlet grows a climbing spine with looping side rooms.
+  - **Layout and routing** (`layout.ts`, `route.ts`): force-directed placement snapped to the 4 m grid and stacked into storeys, then connectors routed by 3D A* over cells (corridors, bridges, ramps and shafts).
+  - **Kit and spaces** (`kit.ts`, `spaces.ts`): hubs (pits, rings, balconies, a tower), towers, platform fields, atriums, perches and ring runs, all built from boxes and ramp wedges as an ordinary `LevelDef`. Doors, windows, railings, arches and emissive guide trims that run toward the hub.
+  - **Themes** (`themes.ts`): Neon Foundry (conveyor corridors, molten pits), Orbital Cathedral (low-gravity naves), Glacier Relay (ice floors and bridges).
+  - **Sightlines and landmark** (`sightlines.ts`): the Hyperspire, a beacon tower visible from most open rooms; long sightlines broken by monoliths, floating monoliths, cover pillars or chicanes. Lanes held by a perch count as sniper lanes.
+  - **Items and spawns** (`items.ts`): weapons at contested nodes (best closeness to the rest of the map, kept apart), power-ups at exposed, high-visibility spots (tower roofs, platforms, ledges, pits), health, armour and ammo spread by a path-distance field. Spawns are spread out and fair: every spawn's path to its nearest weapon is within 15% of the others.
+- `src/world/nav/`: a navigation graph built from the real collision geometry (walk, step, drop, jump-gap, pad and teleporter edges). Every pad and gap edge is proven by running the real player controller (`traversal.ts`). The map must form one strongly connected component (no one-way traps); pockets are repaired with a launch pad back to the main area.
+- Validation and retries: layers, loops, sightlines, landmark, spawn fairness and reachability are checked on every map. A failed attempt reseeds with `${seed}#${attempt}`, so retries are deterministic.
+- Output: one serialisable `GeneratedMap` (level, items, spawns, nav, stats) with a stable hash. JSON export from the debug panel; the browser and Node produce the same hash.
+- Generation runs in a Web Worker (`worker.ts`, `client.ts`). The worker also builds the render mesh: 32 m chunks with baked per-vertex ambient occlusion (`src/render/mapMesh.ts`).
+- Seed screen (M): type a seed, random, Daily Seed, copy link, mode and theme, recent seeds. G makes a new map; the URL always holds the current seed.
+- Debug overlays (7, 8, 9 or the debug panel): nav graph by edge kind, item heatmap, sightlines and sniper lanes. Generator tunables are in the panel too.
+- `pnpm seeds`: headless batch CLI (`tools/seed-batch.ts`); CI runs 200 Frenzy seeds and 50 of each other mode on every push.
+- Tests: generator invariants for every mode (determinism, golden hash, reachability, no traps, loops, layers, sightlines, landmark, fairness, pads re-simulated, JSON round trip) and a browser smoke test that checks the worker's map matches Node's.
+
+## Phase 1 deliverables
 
 - `src/world/level.ts`, `src/world/collision.ts`: level format (boxes, ramps, pads, rings, anchors, teleporters, signs) merged into one BVH (three-mesh-bvh) for capsule collision, raycasts and line of sight.
 - `src/world/maps/movementLab.ts`: the hand-built MOVEMENT LAB graybox map with labelled lanes: speed strip, step and mantle ladder, 15°/30°/45° ramps, wall-dodge corridor, a tower with ledges, anchors and a roof pad, a Blink wall, a gap course over the void, and a sky garden of floating platforms linked by pads, rings, anchors and a teleporter.

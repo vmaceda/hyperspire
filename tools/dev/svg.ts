@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { attemptGenerate } from '../../src/world/gen/generate';
 import { genTunables } from '../../src/world/gen/config';
 import { scc } from '../../src/world/nav/navGraph';
-const [seed = 'PEBBLE-TITAN-HAWK-18', att = '0', cxs, czs, rs = '14', y0s = '-1', y1s = '9', out = '/tmp/claude-0/s/231448373723/scratchpad/map.svg'] = process.argv.slice(2);
+const [seed = 'PEBBLE-TITAN-HAWK-18', att = '0', cxs, czs, rs = '14', y0s = '-1', y1s = '9', out = 'map.svg'] = process.argv.slice(2);
 const lenient: string[] = [];
 const cfg = { ...genTunables, maxSightline: 1e5, landmarkVisibility: 0 };
 const r = attemptGenerate(seed, Number(att), { lenient, mode: (process.env.MODE as any) ?? 'frenzy' }, cfg);

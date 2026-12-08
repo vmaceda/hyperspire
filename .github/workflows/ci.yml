@@ -36,3 +36,28 @@ jobs:
           name: dist
           path: dist
           retention-days: 7
+
+  seeds:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Generator batch (200 Frenzy seeds)
+        run: pnpm seeds --count 200 --out seeds-frenzy.json
+      - name: Generator batch (50 seeds per other mode)
+        run: |
+          pnpm seeds --count 50 --mode duel
+          pnpm seeds --count 50 --mode team
+          pnpm seeds --count 50 --mode gauntlet
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seed-report
+          path: seeds-frenzy.json
+          retention-days: 7

@@ -1,3 +1,4 @@
+/** Dev: generate one seed with optional overrides (SIGHT, ATT, LM, MODE env vars) and print its stats. */
 import { generateMap } from '../../src/world/gen/generate';
 import { genTunables } from '../../src/world/gen/config';
 import { GenError } from '../../src/world/gen/types';

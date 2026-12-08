@@ -49,3 +49,14 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     gameplay: 'Ice floors: low friction, slide to keep your speed.',
   },
 };
+
+/** The hand-built Movement Lab's palette (the Phase 1 graybox colours). */
+export const LAB_PALETTE: ThemePalette = {
+  name: 'MOVEMENT LAB',
+  kinds: [0x262b38, 0x343a4a, 0x3b4256, 0x2f4a5a, 0x40384f, 0x3d4a3a, 0x22e6ff, 0xff4a10, 0x9fe8ff, 0x5c4a20, 0x22e6ff],
+  line: 0x22e6ff,
+  fog: 0x070914,
+  sky: 0x05060c,
+  crown: 0x22e6ff,
+  gameplay: 'Hand-built test map for every movement mechanic.',
+};

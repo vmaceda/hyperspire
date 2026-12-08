@@ -8,11 +8,9 @@ import * as THREE from 'three';
 import { PAD_RADIUS, TELEPORTER_HEIGHT, TELEPORTER_RADIUS, type LevelDef } from '../world/level';
 import { sampleArc, solveLaunch, type Launch } from '../game/movement/traversal';
 import type { PlayerState } from '../game/movement/player';
+import type { ThemePalette } from '../world/gen/themes';
+import type { MeshChunk } from './mapMesh';
 
-/** Colours per SurfaceKind (Floor, Wall, Block, Platform, Tower, Ramp, Trim). */
-const KIND_COLORS = [0x262b38, 0x343a4a, 0x3b4256, 0x2f4a5a, 0x40384f, 0x3d4a3a, 0x22e6ff];
-
-const CYAN = 0x22e6ff;
 const WHITE = 0xffffff;
 
 export class LevelView {
@@ -27,14 +25,27 @@ export class LevelView {
   private readonly anchorMat: THREE.MeshStandardMaterial;
   private readonly anchorHotMat: THREE.MeshStandardMaterial;
 
+  readonly material: THREE.ShaderMaterial;
+
   constructor(
     level: LevelDef,
-    geometry: THREE.BufferGeometry,
+    chunks: MeshChunk[],
     gravity: number,
+    palette: ThemePalette,
   ) {
-    const solid = new THREE.Mesh(geometry, grayboxMaterial());
-    solid.frustumCulled = false;
-    this.root.add(solid);
+    // Solid geometry: one mesh per 32 m chunk, frustum-culled by its bounding sphere.
+    this.material = grayboxMaterial(palette);
+    for (const c of chunks) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(c.position, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(c.normal, 3));
+      g.setAttribute('kind', new THREE.BufferAttribute(c.kind, 1));
+      g.setAttribute('ao', new THREE.BufferAttribute(c.ao, 1));
+      g.setIndex(new THREE.BufferAttribute(c.index, 1));
+      g.computeBoundingSphere();
+      this.root.add(new THREE.Mesh(g, this.material));
+    }
+    const CYAN = palette.line;
 
     const padMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: CYAN, emissiveIntensity: 1.8 });
     const padGeo = new THREE.CylinderGeometry(PAD_RADIUS, PAD_RADIUS * 1.08, 0.12, 24);
@@ -112,6 +123,7 @@ export class LevelView {
 
   /** Per-frame update from the (interpolated) player state. */
   update(p: PlayerState, eye: THREE.Vector3, time: number, harpoonTarget: number): void {
+    this.material.uniforms.uTime!.value = time;
     const pulse = 1.4 + Math.sin(time * 5) * 0.5;
     for (let i = 0; i < this.pads.length; i++) {
       const mat = this.pads[i]!.material as THREE.MeshStandardMaterial;
@@ -157,25 +169,29 @@ export class LevelView {
 
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
 
-function grayboxMaterial(): THREE.ShaderMaterial {
-  const colors = KIND_COLORS.map((c) => new THREE.Color(c));
+function grayboxMaterial(palette: ThemePalette): THREE.ShaderMaterial {
+  const colors = palette.kinds.map((c) => new THREE.Color(c));
   return new THREE.ShaderMaterial({
     fog: true,
     uniforms: THREE.UniformsUtils.merge([
       THREE.UniformsLib.fog,
       {
         uColors: { value: colors },
-        uLine: { value: new THREE.Color(CYAN) },
+        uLine: { value: new THREE.Color(palette.line) },
+        uTime: { value: 0 },
         uLight: { value: new THREE.Vector3(0.4, 0.85, 0.3).normalize() },
       },
     ]),
     vertexShader: /* glsl */ `
       #include <fog_pars_vertex>
       attribute float kind;
+      attribute float ao;
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying float vKind;
+      varying float vAo;
       void main() {
+        vAo = ao;
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWorld = wp.xyz;
         vNormal = normalize(mat3(modelMatrix) * normal);
@@ -186,12 +202,14 @@ function grayboxMaterial(): THREE.ShaderMaterial {
       }`,
     fragmentShader: /* glsl */ `
       #include <fog_pars_fragment>
-      uniform vec3 uColors[7];
+      uniform vec3 uColors[11];
       uniform vec3 uLine;
       uniform vec3 uLight;
+      uniform float uTime;
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying float vKind;
+      varying float vAo;
       float grid(vec2 p, float cell, float width) {
         vec2 q = p / cell;
         vec2 g = abs(fract(q - 0.5) - 0.5) / fwidth(q);
@@ -204,14 +222,27 @@ function grayboxMaterial(): THREE.ShaderMaterial {
         vec2 uv = an.y > an.x && an.y > an.z ? vWorld.xz : (an.x > an.z ? vWorld.zy : vWorld.xy);
         int k = int(vKind + 0.5);
         vec3 base = uColors[0];
-        for (int i = 0; i < 7; i++) if (i == k) base = uColors[i];
+        for (int i = 0; i < 11; i++) if (i == k) base = uColors[i];
         float diff = 0.45 + 0.55 * max(dot(n, uLight), 0.0);
         float sky = 0.15 * (n.y * 0.5 + 0.5);
-        vec3 col = base * (diff + sky);
+        // Baked vertex AO, eased so corners read without crushing to black.
+        float ao = mix(1.0, vAo * vAo, 0.85);
+        vec3 col = base * (diff + sky) * ao;
         float minor = grid(uv, 1.0, 1.0) * 0.12;
         float major = grid(uv, 4.0, 1.4) * 0.5;
-        col += uLine * max(minor, major) * (k == 6 ? 0.0 : 1.0);
-        if (k == 6) col = uLine * 2.0; // trim glows
+        bool glow = k == 6 || k == 10;
+        col += uLine * max(minor, major) * (glow ? 0.0 : 1.0) * ao;
+        if (k == 6) col = uLine * 2.0;            // guide trims glow in the line colour
+        if (k == 10) col = base * 2.0;            // accent trims glow in their own colour
+        if (k == 7) {                             // molten hazard: slow pulsing glow
+          float w = 0.5 + 0.5 * sin(uTime * 2.0 + vWorld.x * 0.7 + vWorld.z * 0.5);
+          col = base * (1.4 + 0.8 * w);
+        }
+        if (k == 8 && n.y > 0.5) col += vec3(0.08, 0.12, 0.16) * (0.6 + 0.4 * sin(vWorld.x * 0.9 + vWorld.z * 0.6)); // ice sheen
+        if (k == 9 && n.y > 0.5) {                // conveyor stripes
+          float s = step(0.5, fract((vWorld.x + vWorld.z) * 0.5 - uTime * 0.75));
+          col += uLine * 0.18 * s * ao;
+        }
         gl_FragColor = vec4(col, 1.0);
         #include <fog_fragment>
       }`,

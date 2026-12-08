@@ -28,11 +28,9 @@ export interface GenTunables {
   forceIterations: number;
   /** Uncovered sightlines longer than this fail, except sniper lanes. */
   maxSightline: number;
-  /** Sample spacing (m) for nav nodes. */
-  navSpacing: number;
   /** Spawn-to-nearest-weapon path distance spread allowed across spawns (0.15 = 15%). */
   spawnFairness: number;
-  /** Required fraction of nav samples with a line of sight to the landmark crown. */
+  /** Required fraction of open-sky rooms (hub, tower, field, ring) from which the landmark beacon is visible. */
   landmarkVisibility: number;
   /** Minimum distinct walkable height layers. */
   minLayers: number;
@@ -50,7 +48,6 @@ export const genTunables: GenTunables = {
   spaceMargin: 2,
   forceIterations: 160,
   maxSightline: 60,
-  navSpacing: 1.5,
   spawnFairness: 0.15,
   landmarkVisibility: 0.5,
   minLayers: 3,

@@ -3,12 +3,15 @@
  *
  * Sightlines: eye-height sample points are tested pairwise; any clear line of sight
  * longer than the limit (60 m) is a violation unless one end is inside a sniper perch
- * (a designated sniper lane). Violations are fixed by floating "monolith" occluders in
- * free void cells along the line; if a line runs entirely through rooms the attempt
- * fails and the generator reseeds.
+ * (a designated sniper lane). Samples are column raycasts on a 6 m grid. Each violation
+ * is blocked by the first option that fits, centred on the line: a monolith in a free
+ * column, a floating monolith over free storeys, a cover pillar inside a room (away from
+ * doors and ramps), or a chicane of two staggered baffles in a straight connector. If
+ * none fits, the attempt fails and the generator reseeds.
  *
- * Landmark: the Hyperspire itself, a colossal spire in free space near the middle of
- * the map with a glowing crown, so players can orient themselves from most places.
+ * Landmark: the Hyperspire itself, a colossal spire with a glowing crown, placed on the
+ * best of several free 2x2-cell sites near the middle of the map, scored by how many
+ * open-sky rooms can see its beacon.
  */
 import * as THREE from 'three';
 import { makeRayHit, type CollisionWorld } from '../collision';

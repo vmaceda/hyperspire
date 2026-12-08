@@ -2,7 +2,7 @@
 
 Every tunable starting value, in one place. These are starting points to be tuned by feel; the live values sit in typed config modules (`src/core/config.ts` and, from later phases, per-system config files) and are exposed in the debug panel (F1). When a value changes in code, update it here.
 
-Legend: **[live]** means the value is already implemented and tunable.
+Legend: **[live]** means the value is implemented in code; most live values are also tunable in the debug panel.
 
 ## Simulation and loop
 
@@ -115,19 +115,24 @@ All values are **[live]** in the debug panel (F1) and live in `src/game/movement
 
 | Value | Start |
 |---|---|
-| Grid cell / storey height | 4 m / 4 m |
+| Grid cell / storey height | 4 m / 4 m **[live]** |
 | Corridor width | 3 to 6 m |
 | Ceiling height | 4 to 16 m |
 | Tower height | 3 to 6 storeys |
-| Height layers | At least 3 |
-| Exits per room | At least 2 |
-| Loops (arena modes) | At least 2, no dead end deeper than one room |
-| Max uncovered sightline | 60 m (except sniper lanes) |
-| Spawn-to-weapon fairness | Path distances within 15% |
-| Retry on failed validation | Deterministic: seed + attempt index |
+| Height layers | At least 3 **[live]** |
+| Exits per room | At least 2 **[live]** |
+| Loops (arena modes) | At least 2, no dead end deeper than one room **[live]** |
+| Max uncovered sightline | 60 m (except sniper lanes) **[live]** |
+| Spawn-to-weapon fairness | Path distances within 15% **[live]** |
+| Retry on failed validation | Deterministic: seed + attempt index **[live]** |
 | Generation time budget | Under 300 ms desktop, under 900 ms mid-range phone (Frenzy map) |
 | Arena assembly intro | 3 s, skippable |
 | Seed format | WORD-WORD-WORD-NN, 128 words **[live]** |
+| Nav lattice | 3 columns per cell (4/3 m) **[live]** |
+| Sightline samples | Column raycasts on a 6 m grid **[live]** |
+| Landmark visibility | Seen from at least 50% of open-sky rooms **[live]** |
+| Max attempts per seed | 24 **[live]** |
+| Render chunks | 32 m, about 2 m tessellation, baked vertex AO **[live]** |
 
 ## Bots (Phase 4)
 
