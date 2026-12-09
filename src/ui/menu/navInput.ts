@@ -107,7 +107,9 @@ export class PadNav {
       return;
     }
     if (!heldDir) return;
-    this.heldT += dt;
+    // Cap one frame's contribution so a single hitch (a long frame, a GC pause) cannot
+    // turn a tap into a tap plus repeats: only time actually spent across frames counts.
+    this.heldT += Math.min(dt, 0.1);
     while (this.heldT >= this.nextRepeat) {
       out(heldDir);
       this.nextRepeat += this.rate;

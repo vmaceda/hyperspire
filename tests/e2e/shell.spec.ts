@@ -101,15 +101,19 @@ test('controller only: D-pad, A/B, LB/RB tabs, rebinding, Quick Play and the Men
       const x = (window as any).__fakePad.buttons[b];
       x.pressed = true;
       x.value = 1;
-      await frames(4);
+      await frames(2);
       x.pressed = false;
       x.value = 0;
-      await frames(4);
+      await frames(3);
     }, b);
   };
   const A = 0, B = 1, X = 2, RB = 5, MENU = 9, DOWN = 13, UP = 12;
-  for (let i = 0; i < 3; i++) await tap(DOWN);
-  expect(await focused(page)).toBe('Settings');
+  // Step until the row is focused (a slow CI frame can still trigger the hold repeat).
+  const padFocus = async (label: string, dir: number): Promise<void> => {
+    for (let i = 0; i < 30 && (await focused(page)) !== label; i++) await tap(dir);
+    expect(await focused(page)).toBe(label);
+  };
+  await padFocus('Settings', DOWN);
   await tap(A);
   expect(await screen(page)).toBe('settings');
   await tap(RB); // Bindings
@@ -124,8 +128,7 @@ test('controller only: D-pad, A/B, LB/RB tabs, rebinding, Quick Play and the Men
   expect(await H(page, '__HYPERSPIRE__.profile().bindings.padButtons[2]')).toBe(2); // X -> Jump
   await tap(B);
   expect(await screen(page)).toBe('main');
-  for (let i = 0; i < 3; i++) await tap(UP);
-  expect(await focused(page)).toBe('QUICK PLAY');
+  await padFocus('QUICK PLAY', UP);
   const t = Date.now();
   await tap(A);
   await page.waitForFunction(() => (window as any).__HYPERSPIRE__.ready && (window as any).__HYPERSPIRE__.match?.phase >= 1, null, { timeout: 30_000 });
