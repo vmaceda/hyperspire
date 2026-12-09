@@ -2,7 +2,7 @@
 
 A browser-first, run-and-gun arena shooter in which every stage is generated from a seed you can share by voice, such as `NEON-FERRY-ORBIT-77`. It plays with keyboard and mouse, an Xbox controller or touch, and later ships to Steam, Steam Deck, Xbox (Edge) and mobile from one TypeScript codebase.
 
-**Status: Phase 4 (bots and arena modes).** Every load builds a fresh arena from a seed (today's Daily Seed by default) and starts a match against bots: Frenzy (free-for-all), Duel (one on one) or Team Frenzy (RED vs BLUE), picked by the map's mode. Eight original contestants with their own personalities, signature moves and taunts, at skill tiers 1 to 8. A 3-2-1 countdown, a match clock and frag limit, a Hype meter that triggers spectacles (Low Gravity, Supply Drop), and a results screen with rematch. Six weapons with alt fires and signature tricks, power-ups, synthesised sound and an announcer. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
+**Status: Phase 5 (Gauntlet Run and the full arsenal).** Every load builds a fresh arena from a seed (today's Daily Seed by default). Arena modes pit you against bots: Frenzy, Duel or Team Frenzy, with eight original contestants at skill tiers 1 to 8. The new **Gauntlet Run** (`?mode=gauntlet`) is a solo run through sealed rooms of enemies to the Foreman's Construct, against the clock and par, with a style multiplier and a local Daily Seed leaderboard. Twelve weapons plus the Last Light super weapon, Overclock mods from Chaos Crates, nine stackable mutators, six themes, Live Remix (the arena rebuilds itself every minute), an arena assembly intro and an adaptive soundtrack on the game's beat clock. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
 
 ## Run it
 
@@ -29,7 +29,7 @@ Open the printed URL. To test on a phone or an Xbox on the same network, open th
 | Dodge | Shift, or double-tap a direction | LB | DODGE button, or flick on the right half |
 | Mantle | Forward + jump at a ledge | | |
 | Fire / alt fire | Left / right click | RT / LT | FIRE button |
-| Weapons | 1 to 6, mouse wheel | RB next, Y last weapon | WPN button |
+| Weapons | 1 to 9, 0, -, = (slots 1 to 12), mouse wheel | RB next, Y last weapon | WPN button, or tap a slot |
 | Quick punch | V | RS (click) | |
 | Scoreboard | Tab (hold) | View | |
 | Harpoon (Movement Lab only) | Hold left click, aimed at a glowing anchor | RT | FIRE button |
@@ -48,9 +48,23 @@ You can switch device at any time; the on-screen hints change to match.
 ## Seeds
 
 - A seed looks like `PEBBLE-TITAN-HAWK-18`. The same seed always builds the same map, in every browser.
-- The URL holds the current map: `?seed=PEBBLE-TITAN-HAWK-18&mode=duel&theme=glacier-relay`. Modes are `frenzy`, `duel`, `team` and `gauntlet`; themes are `neon-foundry`, `orbital-cathedral` and `glacier-relay` (left out, the seed picks one).
+- The URL holds the current map: `?seed=PEBBLE-TITAN-HAWK-18&mode=duel&theme=glacier-relay`. Modes are `frenzy`, `duel`, `team` and `gauntlet`; themes are `neon-foundry`, `orbital-cathedral`, `glacier-relay`, `storm-spire`, `flooded-server-farm` and `candy-reactor` (left out, the seed picks one).
 - The seed screen (M) has Random, Daily Seed, Copy link and your recent seeds.
 - The debug panel's **Map generator** folder has the overlays, JSON export and the generator tunables.
+
+## Trying the Gauntlet Run
+
+- Open `?mode=gauntlet` (with any seed; the Daily Seed by default). Clear a room and the next one opens. Each cleared room adds a permanent Overclock stack. Health refills between fights.
+- The HUD shows the room, your clock against par, the style multiplier (keep moving, chain frags, frag in the air) and your score. A boss bar appears for the Construct.
+- When you finish, the run goes on this browser's board for the seed (top 10). Fire or Enter runs it again; G picks a new seed.
+- The debug panel's **Gauntlet Run** folder has the director, par, scoring and fairness tunables, and **Skip room**. A run that used Skip room is not recorded.
+- `pnpm exec tsx tools/dev/gauntlet.ts --daily 20` plays 20 Daily Seeds with the runner bot and reports run lengths.
+
+## Trying the arena extras
+
+- `?mut=lowgrav,turbo` stacks mutators: `lowgrav`, `rails`, `turbo`, `vampire`, `chaos`, `lava`, `pinata`, `mirror`, `glass`. They are also in the debug panel's **Mutators** folder.
+- Live Remix: the arena changes every 60 s after a 10 s warning. The debug panel's **Live Remix** folder has the schedule and **Remix now**.
+- Chaos Crates (on ammo spots) give a 30 s Overclock mod to every weapon. The Last Light drops every 4 minutes or from a Spectacle; steer it with the mouse or stick.
 
 ## Trying the bots and modes
 
@@ -62,7 +76,17 @@ You can switch device at any time; the on-screen hints change to match.
 ## Trying the combat
 
 - Weapons lie on the map; walk over one to pick it up. A second Tally Pistol makes Twin Tally.
-- The tricks: punch an incoming projectile (parry); aim at your feet with the Doorbreaker (shotgun jump, about 4 m); bounce a Buzzhound blade three times and it homes; fire an Arc Orb and hit it with the beam (Overload); fire a prism shard with the Prism Rail's alt, then rail through it (five beams).
+- The tricks:
+  - Punch an incoming projectile (parry).
+  - Aim at your feet with the Doorbreaker (shotgun jump, about 4 m).
+  - Bounce a Buzzhound blade three times and it homes.
+  - Fire an Arc Orb and hit it with the beam (Overload).
+  - Fire a prism shard with the Prism Rail's alt, then rail through it (five beams).
+  - Throw saws into a Gravity Knot (saw ring).
+  - Park rockets in a Chrono Mortar slow dome (they leave at triple speed).
+  - Let go of the Magnet Harpoon mid-swing (slingshot).
+  - Leave an echo next to an Arc Orb (delayed Overload).
+  - Fire the Drop Cannon on the beat ("ON THE ONE").
 - The debug panel has **Combat**, **Weapons** and **Audio** folders.
 - Screen shake has a slider under **Camera and comfort**; Reduced Motion turns it off.
 

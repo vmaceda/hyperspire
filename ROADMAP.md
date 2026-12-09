@@ -15,11 +15,67 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 | 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Approved |
 | 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Approved |
 | 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Awaiting approval |
-| 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Not started |
+| 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Awaiting approval |
 | 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Not started |
 | 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Not started |
 
-## Phase 4 deliverables (this phase)
+## Phase 5 deliverables (this phase)
+
+- **Full arsenal** (`src/game/combat/weapons2.ts`): the twelve-slot layout (Prism Rail moves to 9). Every new weapon has a primary, an alt fire and a signature trick, and bots use all of them.
+  - 6 Gravity Knot: a lobbed knot opens into a 3 s singularity that pulls fighters, projectiles and pickups. Alt detonates it early as a repulse blast. Trick: Buzzhound blades thrown into a knot orbit it as a saw ring.
+  - 7 Swarm Hive: hold to paint up to six locks, release for seeking micro-rockets. Alt keeps rockets orbiting you as a shield. Trick: rocket jumps, and spending the orbit as a second boost in the air.
+  - 8 Chrono Mortar: a 5 m slow-time dome (projectiles 25%, players 60%). Alt is a haste dome (130%). Trick: rockets parked in a slow dome leave it at triple speed.
+  - 10 Magnet Harpoon: grapple anchors and surfaces, or yank a light enemy to you. Alt reels in a distant pickup. Trick: release mid-swing to slingshot.
+  - 11 Echo Repeater: an energy SMG. Alt spawns an echo that replays your last 2 s of shots. Trick: echo plus Arc Orb is a delayed Overload trap.
+  - 12 Drop Cannon: a shockwave blast with bonus damage inside the beat window ("ON THE ONE"). Alt charges across a bar. During a music drop a shot is a screen-wide wave.
+  - **Last Light** super weapon: a guided warhead flown from its own camera, which enemies can shoot down; 18 m blast with a white-out. It drops every 4 minutes, or from a Spectacle.
+- **Overclock mods and Chaos Crates**: crates give one of eight 30 s mods to every weapon: Ricochet, Split Shot, Vampiric, Freeze, Giant Projectiles, Homing, Chain Reaction or Rubber.
+- **Mutators** (`src/game/mutators.ts`): nine, stackable, from `?mut=` or the debug panel, listed on the HUD. Low Gravity, One-Shot Rails, Turbo, Vampire, Chaos Everywhere, Floor is Lava, Pinata Party, Mirror Match, Glass Cannons.
+- **Six themes**: Neon Foundry, Glacier Relay, Orbital Cathedral, plus three new ones.
+  - **Storm Spire**: lightning strikes open floors after a warning ring, and arcs between fighters (conduction).
+  - **Flooded Server Farm**: coolant pools slow you to 70%.
+  - **Candy Reactor**: bouncy floor pads.
+  - Orbital Cathedral atriums gain rail prisms: a Prism Rail through one splits.
+- **Live Remix** (`src/world/gen/remix.ts`, `src/game/remix.ts`): the generator plans gates, risers and bridges and four arena states. Every state, and every pair of consecutive states, keeps all spawn areas mutually reachable on the nav graph. In a match the arena changes every 60 s after a 10 s warning. Risers carry the fighters on them, and gates push bodies out. Bots re-path when the nav graph changes. The generator version is now 3.
+- **Arena assembly intro**: the map's chunks rise into place over 3 s while the countdown runs. Any key or click skips it.
+- **Adaptive music** (`src/audio/music.ts`): an original procedural track in A minor on the sim's beat clock (150 BPM). It has five intensity levels, from calm pads to the drop, and the Hype meter drives them. The level geometry pulses on the beat. Two new Spectacles: **The Drop** (12 s; every Drop Cannon shot is a wave) and **Arena Flip** (an immediate remix).
+- **Gauntlet Run** (`src/game/gauntlet/`, `?mode=gauntlet`): the course is the generator's spine of rooms, sealed one at a time. The last room is the boss pit.
+  - **Enemies** (`enemies.ts`): Drone Swarm, Turret Pod (front shield), Shield Brute (front shield), Blink Stalker (tells, then blinks behind you), Sniper Spire (charge line), Mine Layer (chain-reacting mines), and **The Foreman's Construct**. The Construct is an 11 m boss with a rail, rocket salvos and drone calls, and it remixes its pit at 2/3 and 1/3 health.
+  - **Encounter director**: the wave budget grows per room and is scaled by an intensity that reacts to your health, recent deaths and pace against par. Room types weight the enemy mix.
+  - **Scoring**: style meter (×1 to ×5 score multiplier from frags, air frags, multi-kills and speed; standing still drains it), par time, a permanent Overclock stack per cleared room, and health regeneration between fights.
+  - **Fairness rules** so a run can always be finished: see the header of `run.ts`. Spawns stay on course nodes; hidden or untouchable enemies redeploy into view; checkpoints are safe; there is a pit rescue; and seals on the route open.
+  - **Daily Seed leaderboard, local first** (`leaderboard.ts`): the top 10 per seed in localStorage. Runs that used the debug room skip are not recorded.
+  - **Presentation**: a distinct silhouette per enemy, mines, sniper charge beams, blink and tell flashes, glowing seals, the HUD (room, clock against par, style, score, boss bar), an end screen with the board, Foreman callouts, and music that follows the fight.
+- **Debug panel**: Weapons (every new weapon), Last Light and Overclock, Mutators, Theme hazards, Live Remix (schedule and "Remix now"), Audio (music level), and Gauntlet Run (director, par, scoring, fairness, mines, boss, and "Skip room").
+- **Tools**: `tools/dev/gauntlet.ts` (headless runner bot; `--daily N` benches N Daily Seeds) and `tools/dev/gauntletShots.ts` (browser screenshots of a run).
+- **Tests**: 7 new unit test files with 66 tests:
+
+  | File | Tests | Covers |
+  |---|---|---|
+  | `arsenal.test.ts` | 25 | Time to kill and alt fires of the new weapons |
+  | `specials.test.ts` | 4 | Last Light, crates and mods |
+  | `mutators.test.ts` | 12 | Every mutator alone and stacked |
+  | `themes.test.ts` | 5 | Theme hazards |
+  | `remix.test.ts` | 9 | Planner safety, movers, and a long bot match across many remixes |
+  | `music.test.ts` | 4 | The soundtrack |
+  | `gauntlet.test.ts` | 7 | Leaderboard, seals, front shields, determinism, and two full bot runs |
+
+  Two browser e2e tests run a Gauntlet Run to the boss and the end screen, and an 11-bot arena match.
+
+Measured at the end of Phase 5:
+
+| Check | Result |
+|---|---|
+| Daily Seed run length: tier 6 runner bot, 20 Daily Seeds (1 to 20 December 2026) | Cleared 19 of 20; median 8.4 min; 9 inside 8 to 12 min; range 6.5 to 14.0 min |
+| Same, tier 4 runner bot | Cleared 17 of 20; median 13.8 min; 5 inside 8 to 12 min; range 8.7 to 18.7 min |
+| Same, tier 8 runner bot | Cleared 18 of 20; median 6.6 min; 1 inside 8 to 12 min; range 3.6 to 19.9 min |
+| Mutators | All nine pass alone and stacked (`mutators.test.ts`) |
+| Remix safety | Every planned state and transition keeps spawn areas mutually reachable (3 seeds × 3 modes); a long bot match through many remixes strands no one (`remix.test.ts`) |
+| Simulation, Gauntlet Run | 0.085 ms per tick on average, worst tick 4.7 ms (the runner bot's sight search; a human run skips it) |
+| Simulation, arena match (default roster, remix on) | 0.35 ms per tick |
+| Rendering, Gauntlet fight at 1280x720 | 106 draw calls, about 67k triangles |
+
+## Phase 4 deliverables
 
 - `src/ai/botNav.ts`: bot navigation straight from the generator's nav graph. A* with a reusable binary heap and a 512-entry path cache; hazard nodes avoided; walk, climb, drop, jump-pad, gap and teleporter edges. Every gap edge is test-flown at load (`planGap` in `bot.ts`) with the real movement controller using hop, jump and dodge techniques; the first one that lands is stored, and edges no technique can cross are left out of pathing.
 - `src/ai/bot.ts`: the utility brain. Bots drive the same `InputFrame`s through the same controller and weapons as the player, so they cannot cheat movement or fire.

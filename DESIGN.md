@@ -107,7 +107,7 @@ Live values are in `src/game/combat/config.ts` (debug panel: Combat and Weapons)
 
 ## Weapons (Phases 3 and 5)
 
-Phase 3 uses slots 1 to 6 for the six weapons it ships (Prism Rail on 6). Phase 5 moves to the twelve-slot layout below.
+Phase 5 uses the twelve-slot layout below (Prism Rail on 9). All weapons are live; numbers are in `combatTunables` and the debug panel's Weapons folder.
 
 | Slot | Weapon | Key numbers |
 |---|---|---|
@@ -116,13 +116,72 @@ Phase 3 uses slots 1 to 6 for the six weapons it ships (Prism Rail on 6). Phase 
 | 3 | Doorbreaker **[live]** | 12 pellets × 3.5 in 5°, refire 0.7 s; slug 40 ricochets once (+50%); shotgun jump vaults 4 m when aiming down within 2.6 m |
 | 4 | Buzzhound **[live]** | 28 per blade at 34 m/s, refire 0.5 s; bounces up to 5 times, ×1.12 speed and +4 damage each; homes after bounce 3 within 8 m; shield 60 dps, 1.8 m |
 | 5 | Arc Lance **[live]** | 70 dps, 30 m; chains to up to 3 targets within 6 m at 60%; orb 45 splash in 3.5 m; Overload storm 5 m, 2.5 s, 55 dps plus 40 burst |
-| 6 | Gravity Knot | Singularity lasts 3 s (Phase 5) |
-| 7 | Swarm Hive | Paints up to 6 targets |
-| 8 | Chrono Mortar | 5 m dome; slow: projectiles 25%, players 60%; haste 130%; parked rockets exit at 3× |
+| 6 | Gravity Knot **[live]** | Lobbed at 24 m/s, opens after 0.9 s into a 3 s singularity: pull 22 m/s² within 7 m, core 45 dps within 1.6 m, collapse 35 in 4 m; alt repulse 30 in 6 m (knock 16); bends projectiles, pulls pickups; refire 0.9 s |
+| 7 | Swarm Hive **[live]** | Paint 0.15 s per lock in an 8° cone to 70 m, up to 6 locks; rockets 36 m/s, 22 + 10 splash in 2.5 m, proximity fuse 1.2 m; orbit shield up to 6 at 1.4 m; airborne orbit release boosts 11 m/s |
+| 8 | Chrono Mortar **[live]** | 2.5 s fuse; 5 m dome for 6 s (two at a time); slow: projectiles 25%, players 60%; haste 130%; parked rockets exit at 3× |
 | 9 | Prism Rail **[live]** | Charge 0.6 s for 45 to 100, refire 1.3 s, pierces players and one wall up to 0.7 m; shard splits rail into 5 beams (80% damage, 9° cone), two shards at a time |
-| 10 | Magnet Harpoon | Slingshot on release |
-| 11 | Echo Repeater | Echo replays last 2 s of shots |
-| 12 | Drop Cannon | Beat-synced bonus damage |
+| 10 | Magnet Harpoon **[live]** | 45 m; yank 15 damage at 16 m/s; alt reels a pickup within 40 m and 8° (5 s cooldown); slingshot on release |
+| 11 | Echo Repeater **[live]** | 7 per bolt, 10 shots/s, 1.2° spread, 80 m; echo replays the last 2 s of shots (8 s cooldown) |
+| 12 | Drop Cannon **[live]** | 24 in a 22° cone to 14 m, refire 0.38 s; ×1.3 inside ±80 ms of the beat (150 BPM); alt charges 4 beats (up to ×2.5); during The Drop a 60 m, 60-damage wave |
+| — | Last Light **[live]** | Guided warhead at 26 m/s for 8 s; 300 damage in 18 m; drops every 240 s or from a Spectacle |
+
+Overclock mods (Chaos Crates, 30 s, every weapon; crates respawn after 30 s): Vampiric heals 30% of damage, Freeze slows to 60% for 1.5 s, Giant ×2.5 projectiles, Homing within 12 m, Chain Reaction 50 in 4 m, Rubber 3 bounces, Split Shot ±6°, Ricochet.
+
+## Mutators (Phase 5) **[live]**
+
+`src/game/mutators.ts`; `?mut=` or the debug panel's Mutators folder. Any combination stacks.
+
+| Mutator | Start |
+|---|---|
+| Low Gravity | Gravity ×1/3 |
+| One-Shot Rails | Prism Rail only, one hit frags |
+| Turbo | Everything ×1.4 speed |
+| Vampire | Heal 50% of damage dealt |
+| Chaos Everywhere | Every ammo pack is a Chaos Crate |
+| Floor is Lava | Rises 0.08 m/s after 20 s, 30 dps; spawns kept 0.5 m above it |
+| Pinata Party | Every frag drops a weapon (15 s) |
+| Mirror Match | Everyone's weapon changes every 30 s |
+| Glass Cannons | 25 health, ×1.6 speed |
+
+## Themes, Live Remix and music (Phase 5) **[live]**
+
+| Value | Start |
+|---|---|
+| Storm Spire lightning | Every 9 s; 1.2 s warning ring; 50 damage in 4 m; conducts 50% to fighters within 14 m |
+| Flooded Server Farm coolant | Speed and acceleration ×0.7 over the middle 60% of open floors |
+| Candy Reactor bounce pads | Bounce 0.85 |
+| Orbital Cathedral prisms | 0.8 m, two per atrium at +5 m; a rail through one splits |
+| Live Remix plan | 4 states; up to 2 gates (3.4 m) and 2 risers (2.4 m) per state; each element active with chance 0.5 |
+| Live Remix schedule | Every 60 s, 10 s warning, 1.2 s move |
+| Arena assembly intro | 3 s; chunks rise from 60 m below, centre first |
+| Music | 150 BPM, A minor; levels 0 to 4; snaps to the sim clock past 80 ms drift; scheduled 0.25 s ahead |
+| Spectacles | Low Gravity, Supply Drop, The Drop (12 s), Arena Flip (an immediate remix) |
+
+## Gauntlet Run (Phase 5) **[live]**
+
+`src/game/gauntlet/`; debug panel: Gauntlet Run.
+
+| Value | Start |
+|---|---|
+| Enemy pool / alive at once | 18 / 14 |
+| Wave budget | (3 + 1 per room) × intensity (0.6 to 1.4); 2 waves per room, 3 from the middle on |
+| Next wave | When 1 enemy is left, or after 28 s |
+| Spawn distance | At least 10 m from the hero, on course nodes only |
+| Fairness | Unseen 15 s → redeploy into view (burn out at 30 s); untouched 30 s → redeploy, burn out after two; off-course 4 s → back to the checkpoint |
+| Between fights | +10 health per second up to 100 |
+| Score | Enemy value × style multiplier (1 + style / 25); +500 per room; -250 per death; +20 per second under par |
+| Par | Room-to-room path / 6 m/s + 22 s per wave + 80 s for the boss |
+| Mines | Arm 0.8 s; trigger 2.2 m; 45 damage in 3.5 m; chain 4.5 m |
+| Construct | 2,600 health; rail; rockets every 6 s (14 each); drones every 16 s; remixes at 2/3 and 1/3 |
+
+| Enemy | Health | Notes |
+|---|---|---|
+| Drone | 22 | Flies in packs, orbits at 7.5 m, 3 m up |
+| Turret Pod | 120 | Anchored; 85% front shield |
+| Shield Brute | 260 | 75% front shield; walks you down |
+| Blink Stalker | 80 | Violet tell, then blinks behind you |
+| Sniper Spire | 90 | Anchored; 1.6 s visible charge line, then a rail |
+| Mine Layer | 70 | Keeps 12 m away and seeds mines |
 
 ## Generator (Phase 2)
 

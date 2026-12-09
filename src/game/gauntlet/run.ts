@@ -33,6 +33,20 @@
  * charges a Prism Rail (the sniper brain), fires homing rocket salvos every
  * `bossRocketEvery` s, and calls in drones. At 2/3 and 1/3 health it rebuilds the arena
  * around itself: a ring of risers in the boss room changes state (a small LiveRemix).
+ *
+ * Never stranded (the run must always be finishable):
+ *   - enemies spawn only on course nodes: nodes reachable from the start and back
+ *     (`reach`), seals ignored;
+ *   - an enemy out of the hero's sight for `relocateAfter` s redeploys to a course node
+ *     the hero can see (10-30 m away); if none fits it burns out after twice that;
+ *   - an enemy that takes no damage for 2 x `relocateAfter` s redeploys too, and burns
+ *     out after two fruitless redeploys (seen but unhittable);
+ *   - the checkpoint is a course node inside the room (never mid-air over a pit);
+ *   - grounded off the course (a pocket with no way back) for 4 s: back to the
+ *     checkpoint;
+ *   - if a later room's seal sits on the route to the next room, it opens too.
+ * The runner bot (tests and the bench) follows `objective()`: a course node with sight
+ * of the nearest enemy, else the next room.
  */
 import * as THREE from 'three';
 import type { Rng } from '../../core/rng';

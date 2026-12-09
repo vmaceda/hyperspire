@@ -90,10 +90,32 @@ One line per default chosen, with the reason. Newest phase at the bottom.
 - **Gap jumps are planned by simulation, not by formula.** At load every gap edge is flown with the real controller using three techniques (hop, jump, dodge); the first that lands is cached, and edges none can cross are left out of pathing. Some gap edges come from the generator mirroring an equal-height gap without its run-up, and a few of those cannot be crossed from a standing start. Planning costs about 1 ms per edge at load and removes a whole class of "bot jumps into the void" bugs. One edge in 54 across four test seeds (a 4 m rise) still falls short.
 - **Jump pads centre the jumper before launch.** The pad solves its launch arc from the pad centre, so launching from wherever you touched it could clip the destination ledge. The controller now snaps to the centre on trigger, for players and bots alike; it is invisible at pad radius and made pad rides 13 of 13.
 - **The skill acceptance test uses tier proxies.** "Beats a novice and loses to an experienced player" needs human playtests. Until then, `pnpm bench:bots` and a unit test pit tier 4 against tier 1 (the novice stand-in) and tier 8 (the experienced stand-in) in duels on generated Duel maps, swapping sides and rotating personalities. The tier curve should be re-tuned after the first real playtests.
-- **Phase 5 weapons have stand-in favourites.** Juno Static (Swarm Hive), Brick (Gravity Knot) and Lumen Ash (Echo Repeater) favour Buzzhound, Doorbreaker and Tally Pistol until those weapons exist; `phase5Favourite` records the intended weapon.
-- **Arena Flip waits for Phase 5.** PROMPT.md lists more spectacles; Phase 4 ships the two that need no new systems (Low Gravity, Supply Drop). Arena Flip needs Live Remix.
+- **Phase 5 weapons have stand-in favourites.** Juno Static (Swarm Hive), Brick (Gravity Knot) and Lumen Ash (Echo Repeater) favour Buzzhound, Doorbreaker and Tally Pistol until those weapons exist; `phase5Favourite` records the intended weapon. (Phase 5: they now favour their real weapons.)
+- **Arena Flip waits for Phase 5.** PROMPT.md lists more spectacles; Phase 4 ships the two that need no new systems (Low Gravity, Supply Drop). Arena Flip needs Live Remix. (Phase 5: Arena Flip and The Drop are in.)
 - **The world freezes on the results screen.** After the limit, the sim keeps ticking (so the countdown, replay and online models stay simple) but no fighter moves; fire or Enter starts a rematch on the same seed, G a new arena.
 - **Hype is checked before it decays.** The meter clamps at 100; decaying first in the same tick left it a hair below the threshold and no spectacle ever started (found by the browser check; covered by a unit test now).
 - **Taunts are text, not voice.** Bot taunts go to the kill feed, so they never fight the announcer for the speech channel.
 - **Shots and hits count events, not trigger pulls.** The Arc Lance beam registers a hit per tick, so a bot's hits can exceed its shots; bench accuracy is a relative figure for comparing tiers.
+
+## Phase 5
+
+- **Live Remix is planned and proven by the generator, run by the match.** The generator picks gates, risers and bridges and four arena states, and rejects any state (or pair of consecutive states) that breaks mutual reachability between spawn areas on the nav graph. Nodes under risers and gates are never targets. The match only animates between proven states, so "remixes never strand anyone" is a generator invariant, not a runtime hope. Bots re-plan when the nav version changes.
+- **Moving geometry is a short list of boxes.** Remix elements, Gauntlet seals and the boss risers are `Mover` AABBs the collision world checks next to the static BVH (capsules, rays, line of sight). Risers carry bodies standing on them; gates push bodies out. A handful of boxes costs nothing next to the BVH, and the static mesh never rebuilds.
+- **Generator version 3.** Themes now add prisms, strike spots and zones, and arena maps carry a remix plan, so the golden map hash changed once, on purpose.
+- **The soundtrack is procedural and locked to the sim beat.** It is an original sequenced track (synth presets, A minor, 150 BPM) rather than recorded stems: nothing to license, it ships at zero bytes, and the Drop Cannon's beat window and the music agree by construction. Audio is scheduled 0.25 s ahead and its offset to sim time is smoothed, snapping past 80 ms of drift (tab switches, hitches).
+- **Gauntlet enemies are Fighters.** Enemies reuse the Fighter, combat, hit and damage code with a few flags (anchored, flyer, front shield, hit scale, damage scale, no respawn) and their own brain (`EnemyBrain`). Every weapon, mod and trick works on them for free, and the run stays deterministic.
+- **A Gauntlet Run must always be finishable.** Generated courses have pockets, ledges only reachable one way, and corridors that brush other rooms' doors. Rather than hoping the generator never does this, the run enforces it:
+  - enemies spawn and redeploy only on course nodes;
+  - hidden or untouchable enemies redeploy into view, then burn out;
+  - checkpoints snap to the room floor;
+  - a hero stuck off the course is put back;
+  - a seal on the route to the next room opens.
+
+  Found by the runner bot across 20 Daily Seeds: before these rules, 8 of 20 runs stalled; after them, 1.
+- **The "8 to 12 minute Daily Seed" check uses the runner bot as a proxy.** `tools/dev/gauntlet.ts --daily 20` plays the first 20 Daily Seeds of December 2026 at tiers 4, 6 and 8. It needs human playtests to confirm. The bot dies far more than a person would (about 20 deaths per run), and it doesn't use movement tricks to skip fights.
+- **Runs that used the debug room skip are not recorded** on the leaderboard (practice runs).
+- **The leaderboard is local only.** The top 10 per seed live in localStorage, ranked by score, then time, then age. Records already carry seed, score, time, par, kills, deaths, date and a name, so an online board (Phase 7) can sync them unchanged.
+- **The runner bot gained two traversal fixes that help every bot.** It backs off for a run-up before ledges taller than a standing jump reaches, and it holds jump in the air so the controller mantles. Climbs that failed from a standstill now succeed.
+- **The Construct is a set piece, not a navigating boss.** It stays anchored over the finale pit and threatens with a rail, rocket salvos and drones. Its phases rebuild the pit with a small Live Remix of risers, which gives the room new cover and angles without new pathfinding problems.
+- **Enemy silhouettes are code-built.** Each kind has its own merged-box shape and glow colour at real size, so it reads at range. Pool slots are reused across kinds, so a mesh swaps shape when its fighter's kind changes.
 
