@@ -78,11 +78,11 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 - **Frame time is not measured on reference hardware.** None is available here. Headless software WebGL (SwiftShader, CPU) gives 40–120 ms frames, which says nothing about GPUs. Dynamic resolution, the benchmark and thermal step-down are verified by unit tests on synthetic frame times. Device runs (phone, Deck, Xbox, integrated GPU) are the open item for this phase.
 - **Download:** about 300 kB gzipped JS + CSS (no other assets).
 - **Quick Play:**
-  - `?play` is live **4.0 s** after boot on software rendering (budget 10 s);
+  - `?play` is live **3.8 to 4.0 s** after boot on software rendering (budget 10 s);
   - from the main menu, a controller A press to a live match takes under 5 s, including the 3 s countdown;
   - both are checked in e2e.
 - **Steam build:** launches headless (xvfb) both from source and as the packaged Linux depot. The page reaches the main menu, `FIRST_FRAG` unlocks through preload → IPC → steamworks.js (mocked: no Steam client in CI) and is logged, and the profile mirrors to the cloud store. Boot to menu takes 3.1 s.
-- **Tests:** 290 unit tests and 12 e2e tests. The new e2e tests cover keyboard-only, controller-only and touch-only menu flows, settings persisting in IndexedDB across a reload, Quick Play timing and offline play through the service worker.
+- **Tests:** 289 unit tests and 12 e2e tests. The new e2e tests cover keyboard-only, controller-only and touch-only menu flows, settings persisting in IndexedDB across a reload, Quick Play timing and offline play through the service worker.
 
 ## Phase 5 deliverables
 
