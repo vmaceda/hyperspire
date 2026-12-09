@@ -90,20 +90,22 @@ test('controller only: D-pad, A/B, LB/RB tabs, rebinding, Quick Play and the Men
     navigator.getGamepads = () => [pad as unknown as Gamepad] as any;
   });
   await bootToMenu(page);
-  // Press a button for a few frames, then release it.
+  // Press a button for a few rendered frames, then release it for a few. Counting frames
+  // (not milliseconds) keeps this reliable when CI frames are slow.
   const tap = async (b: number): Promise<void> => {
-    await page.evaluate((b) => {
+    await page.evaluate(async (b) => {
+      const frames = (n: number) => new Promise<void>((r) => {
+        const step = () => (--n <= 0 ? r() : requestAnimationFrame(step));
+        requestAnimationFrame(step);
+      });
       const x = (window as any).__fakePad.buttons[b];
       x.pressed = true;
       x.value = 1;
-    }, b);
-    await page.waitForTimeout(120);
-    await page.evaluate((b) => {
-      const x = (window as any).__fakePad.buttons[b];
+      await frames(4);
       x.pressed = false;
       x.value = 0;
+      await frames(4);
     }, b);
-    await page.waitForTimeout(120);
   };
   const A = 0, B = 1, X = 2, RB = 5, MENU = 9, DOWN = 13, UP = 12;
   for (let i = 0; i < 3; i++) await tap(DOWN);
