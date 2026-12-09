@@ -281,10 +281,21 @@ describe('input accessibility', () => {
     expect(b.mouseButtons[4]).toBe(Action.Blink);
     expect(Object.values(b.keys)).not.toContain(Action.Blink);
     rebindMove(b, 'forward', 'KeyI');
-    expect(b.moveKeys.forward).toEqual(['KeyI']);
+    expect(b.moveKeys.forward).toEqual(['KeyI', 'GamepadLeftThumbstickUp']);
     rebindKey(b, Action.Melee, 'KeyI');
-    expect(b.moveKeys.forward).toEqual([]);
+    expect(b.moveKeys.forward).toEqual(['GamepadLeftThumbstickUp']);
     expect(b.keys.KeyI).toBe(Action.Melee);
+  });
+
+  it('Xbox Edge emulated Gamepad* keys drive controller bindings and movement', () => {
+    const c = new InputCollector(defaultBindings(), { ...config.input });
+    const f = emptyFrame();
+    c.emulatedPad(PadButton.A, true);
+    c.keyDown('GamepadLeftThumbstickUp');
+    c.sampleTick(1 / 60, f);
+    expect(f.pressed & bit(Action.Jump)).toBeTruthy();
+    expect(f.moveY).toBe(1);
+    expect(c.lastDevice).toBe('gamepad');
   });
 
   it('touch layouts are sanitised and kept on screen', () => {

@@ -258,9 +258,44 @@ Overclock mods (Chaos Crates, 30 s, every weapon; crates respawn after 30 s): Va
 | Value | Start |
 |---|---|
 | Quality tier | high (low: 1× pixel ratio, no bloom; medium: 1.5×, half-res bloom; high: up to 2×, full bloom) |
-| Render scale | 1.0 (dynamic range 0.6 to 1.0 on mobile, Phase 6) |
+| Quality setting | Auto (first-run benchmark tier; without one: medium on mobile, high elsewhere) |
+| Render scale | 1.0, dynamic 0.6 to 1.0 on mobile, 0.75 to 1.0 elsewhere |
 | Bloom strength | 0.9 |
 | Tone mapping | ACES filmic |
+
+## Performance scaling (Phase 6) **[live]**
+
+All in `src/render/scaler.ts`, tunable in the debug panel's Scaling folder.
+
+| Value | Start | Notes |
+|---|---|---|
+| Frame budget | 1 / display refresh (learned over the first 90 frames, capped 60 Hz on mobile) | |
+| Frame-time smoothing | EMA, α 0.1 | |
+| Step down | scale −0.1 after 0.5 s over budget | Floor 0.6 mobile, 0.75 desktop |
+| Step up | scale +0.05 after 2 s under 80% of budget | |
+| Benchmark | 20 warm-up + 60 measured frames at High, GPU-synchronised | Once, stored in the profile |
+| Benchmark tier pick | High if ≤ 0.7× budget, Low if > 1.4×, else Medium | |
+| Thermal baseline | median frame time over the first 60 s of play (mobile only) | |
+| Thermal step-down | 20 s window median > 1.3× baseline for 20 s, at the resolution floor | Drops one tier for the session |
+
+## Menus and settings (Phase 6) **[live]**
+
+| Value | Start | Notes |
+|---|---|---|
+| D-pad / stick repeat | first after 0.38 s, then every 0.09 s | |
+| Stick navigation threshold | 0.55 in, 0.35 out (hysteresis) | |
+| UI scale | clamp(min(w/1280, h/720), 0.72, 2.4) × player UI scale (0.8 to 1.5) | 1.1 on Xbox and Steam Deck |
+| TV safe zone | 5% each side | On by default on Xbox |
+| Binding capture timeout | 6 s | Esc cancels, Menu and Guide reserved |
+| Profile autosave debounce | 400 ms | |
+| Colour-blind palettes | off, deuteranopia, protanopia, tritanopia | Teams, enemies, HUD colours |
+| Drop Cannon beat window | ±80 ms, slider to ±200 ms | |
+| Screen shake | 100%, slider 0 to 150% | |
+| Rumble / haptics strength | 100% / on | |
+| Gyro aim | off, speed 1.0, deadzone 1.5 °/s | Touch devices |
+| Auto-mantle assist | on for touch | |
+| Hold or toggle | hold for crouch, alt fire, scoreboard | |
+| Enemy outline | off; hull scale 1.12 / 1.05 / 1.12 | High contrast colour from palette |
 
 ## Performance budgets
 

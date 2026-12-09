@@ -338,7 +338,7 @@ html, body {
 .ch-clock { font-size: 13px; font-weight: 800; letter-spacing: .16em; color: #fff; }
 .ch-teams { display: flex; gap: 10px; font-weight: 900; font-size: 18px; }
 .ch-teams span { padding: 2px 10px; border-radius: 3px; background: rgba(5,6,12,.6); }
-.ch-teams .t0 { color: #ff4a5a; } .ch-teams .t1 { color: #3ab4ff; }
+.ch-teams .t0 { color: var(--c-team0, #ff4a5a); } .ch-teams .t1 { color: var(--c-team1, #3ab4ff); }
 .ch-teams .mine { outline: 1px solid currentColor; }
 .ch-hype { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 800; letter-spacing: .2em; color: #ff3af0; }
 .ch-hype .bar { width: 140px; height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }

@@ -97,12 +97,12 @@ function sanitizeBindings(raw: unknown): Bindings | null {
     for (const [k, v] of Object.entries(o)) if (keyOk(k) && isAction(v)) (out as Record<string, unknown>)[k] = v;
     return out;
   };
-  const keys = table<string>(r.keys, (k) => /^[A-Za-z0-9]{1,24}$/.test(k));
+  const keys = table<string>(r.keys, (k) => /^[A-Za-z0-9]{1,32}$/.test(k));
   const mouseButtons = table<number>(r.mouseButtons, (k) => /^[0-7]$/.test(k));
   const padButtons = table<number>(r.padButtons, (k) => /^([0-9]|[12][0-9]|3[01])$/.test(k));
   const mk = r.moveKeys as Bindings['moveKeys'] | undefined;
   const dir = (k: keyof Bindings['moveKeys']): string[] => {
-    const l = strList(mk?.[k], 4).filter((c) => /^[A-Za-z0-9]{1,24}$/.test(c));
+    const l = strList(mk?.[k], 4).filter((c) => /^[A-Za-z0-9]{1,32}$/.test(c));
     return l.length ? l : d.moveKeys[k];
   };
   return { keys, mouseButtons, padButtons, moveKeys: { forward: dir('forward'), back: dir('back'), left: dir('left'), right: dir('right') } };

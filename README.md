@@ -2,7 +2,7 @@
 
 A browser-first, run-and-gun arena shooter in which every stage is generated from a seed you can share by voice, such as `NEON-FERRY-ORBIT-77`. It plays with keyboard and mouse, an Xbox controller or touch, and later ships to Steam, Steam Deck, Xbox (Edge) and mobile from one TypeScript codebase.
 
-**Status: Phase 5 (Gauntlet Run and the full arsenal).** Every load builds a fresh arena from a seed (today's Daily Seed by default). Arena modes pit you against bots: Frenzy, Duel or Team Frenzy, with eight original contestants at skill tiers 1 to 8. The new **Gauntlet Run** (`?mode=gauntlet`) is a solo run through sealed rooms of enemies to the Foreman's Construct, against the clock and par, with a style multiplier and a local Daily Seed leaderboard. Twelve weapons plus the Last Light super weapon, Overclock mods from Chaos Crates, nine stackable mutators, six themes, Live Remix (the arena rebuilds itself every minute), an arena assembly intro and an adaptive soundtrack on the game's beat clock. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
+**Status: Phase 6 (platforms and accessibility).** A bare launch now opens a controller-, keyboard- and touch-navigable main menu (Quick Play is one press), with Settings, remappable bindings, accessibility options, a profile stored in IndexedDB, achievements, a PWA that plays offline, and an Electron/Steam build in `desktop/`. Phase 5 added: Every load builds a fresh arena from a seed (today's Daily Seed by default). Arena modes pit you against bots: Frenzy, Duel or Team Frenzy, with eight original contestants at skill tiers 1 to 8. The new **Gauntlet Run** (`?mode=gauntlet`) is a solo run through sealed rooms of enemies to the Foreman's Construct, against the clock and par, with a style multiplier and a local Daily Seed leaderboard. Twelve weapons plus the Last Light super weapon, Overclock mods from Chaos Crates, nine stackable mutators, six themes, Live Remix (the arena rebuilds itself every minute), an arena assembly intro and an adaptive soundtrack on the game's beat clock. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
 
 ## Run it
 
@@ -97,6 +97,17 @@ You can switch device at any time; the on-screen hints change to match.
 - **Camera and comfort** has Reduced Motion (turns off FOV kick and landing dip), FOV and the individual effects.
 - `?perf` opens the performance overlay on load, and `?quality=low|medium|high` sets the starting quality tier.
 
+## Menus, pause and settings
+
+- A bare URL opens the main menu; **Quick Play** starts the arena already built behind it. `?play` skips the menu, and `?seed=` share links go straight into that seed.
+- **Pause:** Esc, the controller's Menu button, or the pause button on touch. Pause has Settings, Share seed, Favourite and Quit.
+- Menus work with a controller (D-pad/stick, A, B, LB/RB for tabs), the keyboard (arrows or WASD, Enter, Esc, Q/E) or touch alone.
+- **Profile → Profile code** exports or imports your whole profile (settings, bindings, stats, seeds, boards, achievements) as text.
+
+## Install as an app (PWA)
+
+The production build is a PWA. In Chromium browsers use *Install* in the main menu; on iOS use Share → Add to Home Screen. After one visit the game plays offline against bots, share links included.
+
 ## Scripts
 
 | Command | What it does |
@@ -108,6 +119,7 @@ You can switch device at any time; the on-screen hints change to match.
 | `pnpm e2e` | Playwright smoke test against the production build (run `pnpm build` first) |
 | `pnpm typecheck` | TypeScript only |
 | `pnpm bench:bots` | Headless duels between bot tiers; prints wins, frags and accuracy (`--a`, `--b`, `--seeds`, `--minutes`) |
+| `pnpm exec tsx tools/dev/perfBudget.ts` | Peak draw calls, triangles and heap per mode and tier (against a running dev server on 5199, or `--url`) |
 | `pnpm seeds` | Generate 1,000 seeds headless and report failures, retries and timings (`--count`, `--mode`, `--theme`, `--budget`, `--out`) |
 
 ## Deploys
@@ -120,7 +132,23 @@ GitHub Pages must be enabled once (Settings, Pages, deploy from branch `gh-pages
 
 ## Platform builds
 
-Coming in Phase 6: PWA install, Electron + Steamworks for Steam and Steam Deck, the Xbox Edge 10-foot pass, and a Capacitor wrapper for the mobile stores. The browser build stays the source of truth; adapters live in `src/platform`.
+The browser build stays the source of truth; adapters live in `src/platform`.
+
+- **PWA:** built by `pnpm build` (manifest, icons, `sw.js`).
+- **Xbox (Edge):** open the site; the 10-foot UI, TV safe zone and controller-only menus switch on automatically.
+- **Steam / Steam Deck** (Electron + steamworks.js, in `desktop/`, its own package):
+
+```bash
+cd desktop && pnpm install --ignore-workspace && pnpm build:web && pnpm smoke
+```
+
+`pnpm start` runs it in a window (development mode, Spacewar app id 480; unlocks are logged to `dev-achievements.json` in the user data folder, and Steam is mocked when no client is running). To package all three platforms and write the `steamcmd` depot scripts:
+
+```bash
+cd desktop && node scripts/build-depots.mjs
+```
+
+Then upload with `steamcmd +login <account> +run_app_build steam/output/app_build.vdf +quit` after replacing app id 480 and the depot ids with the real ones.
 
 ## Project docs
 

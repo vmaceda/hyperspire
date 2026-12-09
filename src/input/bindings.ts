@@ -49,10 +49,11 @@ export function defaultBindings(): Bindings {
       Escape: Action.Pause,
     },
     moveKeys: {
-      forward: ['KeyW', 'ArrowUp'],
-      back: ['KeyS', 'ArrowDown'],
-      left: ['KeyA', 'ArrowLeft'],
-      right: ['KeyD', 'ArrowRight'],
+      // The Gamepad* entries are Xbox Edge's emulated left stick (key events, no code).
+      forward: ['KeyW', 'ArrowUp', 'GamepadLeftThumbstickUp'],
+      back: ['KeyS', 'ArrowDown', 'GamepadLeftThumbstickDown'],
+      left: ['KeyA', 'ArrowLeft', 'GamepadLeftThumbstickLeft'],
+      right: ['KeyD', 'ArrowRight', 'GamepadLeftThumbstickRight'],
     },
     mouseButtons: { 0: Action.Fire, 2: Action.AltFire },
     padButtons: {
@@ -95,5 +96,6 @@ export function rebindMouse(b: Bindings, action: Action, button: number): void {
 export function rebindMove(b: Bindings, dir: keyof Bindings['moveKeys'], code: string): void {
   delete b.keys[code];
   for (const d of Object.keys(b.moveKeys) as (keyof Bindings['moveKeys'])[]) b.moveKeys[d] = b.moveKeys[d].filter((c) => c !== code);
-  b.moveKeys[dir] = [code];
+  // Keep Xbox Edge's emulated stick keys bound.
+  b.moveKeys[dir] = [code, ...b.moveKeys[dir].filter((c) => c.startsWith('Gamepad'))];
 }

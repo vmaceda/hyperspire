@@ -56,7 +56,7 @@ import { CombatEventType as E, EventFlag, ItemCode, type CombatEvent } from './g
 import type { CombatSystem } from './game/combat/combat';
 import { CombatView } from './render/combatView';
 import { ViewModel } from './render/viewModel';
-import { CombatHud, type SeatInfo } from './ui/combatHud';
+import { CombatHud, TEAM_NAMES, type SeatInfo } from './ui/combatHud';
 import { AudioEngine, audioTunables, type LoopHandle } from './audio/audio';
 import { Announcer, FOREMAN_POWERUPS } from './audio/announcer';
 import { navFromData } from './render/mapOverlays';
@@ -336,6 +336,10 @@ function applyAll(): void {
   const pal = PALETTES[s.colorBlind];
   for (const [k, v] of Object.entries(pal.css)) root.style.setProperty(k, v);
   viewOptions.team = pal.team;
+  root.style.setProperty('--c-team0', `#${pal.team[0].toString(16).padStart(6, '0')}`);
+  root.style.setProperty('--c-team1', `#${pal.team[1].toString(16).padStart(6, '0')}`);
+  TEAM_NAMES[0] = pal.teamNames[0];
+  TEAM_NAMES[1] = pal.teamNames[1];
   viewOptions.enemyGlow = pal.enemyGlow;
   viewOptions.visors = pal.visors;
   viewOptions.outline = s.highContrastOutline;

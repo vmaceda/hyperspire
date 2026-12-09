@@ -3,6 +3,31 @@
  * (unadjusted, no OS acceleration) movement where the browser supports it.
  */
 import type { InputCollector } from '../collector';
+import { PadButton } from '../bindings';
+
+/**
+ * Xbox Edge with gamepad emulation left on sends controller input as keys named
+ * "GamepadA" etc. (no `code`). Buttons map onto the controller bindings; the left stick
+ * arrives as four keys and moves through the movement key bindings (see defaultBindings).
+ */
+const GAMEPAD_KEYS: Record<string, number> = {
+  GamepadA: PadButton.A,
+  GamepadB: PadButton.B,
+  GamepadX: PadButton.X,
+  GamepadY: PadButton.Y,
+  GamepadLeftShoulder: PadButton.LB,
+  GamepadRightShoulder: PadButton.RB,
+  GamepadLeftTrigger: PadButton.LT,
+  GamepadRightTrigger: PadButton.RT,
+  GamepadView: PadButton.View,
+  GamepadMenu: PadButton.Menu,
+  GamepadLeftThumbstick: PadButton.LS,
+  GamepadRightThumbstick: PadButton.RS,
+  GamepadDPadUp: PadButton.DUp,
+  GamepadDPadDown: PadButton.DDown,
+  GamepadDPadLeft: PadButton.DLeft,
+  GamepadDPadRight: PadButton.DRight,
+};
 
 /** Keys the browser must not act on while playing (scrolling, focus changes). */
 const PREVENT_DEFAULT = new Set(['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ControlLeft']);
@@ -20,11 +45,25 @@ export class KeyboardMouseDevice {
       (e) => {
         if (isTypingTarget(e.target)) return;
         if (PREVENT_DEFAULT.has(e.code)) e.preventDefault();
-        if (!e.repeat) c.keyDown(e.code, e.timeStamp);
+        const pad = GAMEPAD_KEYS[e.key];
+        if (pad !== undefined) {
+          e.preventDefault();
+          c.emulatedPad(pad, true);
+          return;
+        }
+        if (!e.repeat) c.keyDown(e.code || e.key, e.timeStamp);
       },
       opts,
     );
-    window.addEventListener('keyup', (e) => c.keyUp(e.code), opts);
+    window.addEventListener(
+      'keyup',
+      (e) => {
+        const pad = GAMEPAD_KEYS[e.key];
+        if (pad !== undefined) c.emulatedPad(pad, false);
+        else c.keyUp(e.code || e.key);
+      },
+      opts,
+    );
     window.addEventListener('blur', () => c.releaseAll(), opts);
 
     lockTarget.addEventListener(

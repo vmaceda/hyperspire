@@ -253,7 +253,7 @@ export class GameMenus {
     const b = c.getBindings();
     const rows: Row[] = [{ kind: 'header', label: 'Keyboard and mouse' }];
     for (const dir of ['forward', 'back', 'left', 'right'] as const) {
-      rows.push({ kind: 'value', label: `Move ${dir}`, value: () => c.getBindings().moveKeys[dir].map(keyLabel).join(' / '), action: () => this.captureKey(`Move ${dir}`, (code) => rebindMove(c.getBindings(), dir, code), false) });
+      rows.push({ kind: 'value', label: `Move ${dir}`, value: () => c.getBindings().moveKeys[dir].filter((k) => !k.startsWith('Gamepad')).map(keyLabel).join(' / ') || '—', action: () => this.captureKey(`Move ${dir}`, (code) => rebindMove(c.getBindings(), dir, code), false) });
     }
     for (const a of BINDABLE) {
       rows.push({ kind: 'value', label: ACTION_NAMES[a], value: () => glyphFor(a, 'kbm', c.getBindings()), action: () => this.captureKey(ACTION_NAMES[a], (code) => rebindKey(c.getBindings(), a, code), true, (btn) => rebindMouse(c.getBindings(), a, btn)) });

@@ -14,12 +14,77 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 | 1. Movement sandbox | Kinematic controller (run, air control, jump, double jump, dodge, wall dodge, slide, mantle, step-up), jump pads, boost rings, harpoon anchors, Blink Disc, graybox test map, all tunable live | Dodge chains, wall dodges and slides feel crisp; movement identical at 30, 60 and 144 fps (automated replay test) | Approved |
 | 2. Generator v1 | Macro graph grammar, 3D layout, kit assembly, towers, platform fields, traversal validation, item placement, three themes, seed UI, debug overlays, 1,000-seed batch CLI | 1,000 seeds: zero unreachable items, under 1% need more than five retries, time budget met | Approved |
 | 3. Combat core | Kinetic Gauntlet, Tally Pistol, Doorbreaker, Buzzhound, Arc Lance, Prism Rail; health, armour, power-ups, frags, respawns, HUD, kill feed, announcer v1 | Time to kill in band; every alt fire and signature trick works; hit registration passes automated tests | Approved |
-| 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Awaiting approval |
-| 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Awaiting approval |
-| 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Not started |
+| 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Approved |
+| 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Approved |
+| 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Awaiting approval |
 | 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Not started |
 
-## Phase 5 deliverables (this phase)
+## Phase 6 deliverables (this phase)
+
+- **Menus that need no mouse** (`src/ui/menu/`). One screen stack drives:
+  - the main menu, Custom match, pause, Settings (Controls, Bindings, Video, Accessibility, Crosshair, Audio, Touch, Reset), Profile (Stats, Achievements, Profile code) and Credits;
+  - D-pad or left stick with console-style repeat, A/B, LB/RB tabs and Menu; arrows/WASD, Enter, Esc and Q/E; tap or click. Xbox Edge's `Gamepad*` key events are understood too;
+  - one UI from phone to TV: a viewport-derived `--ui` scale (0.72 to 2.4) times the player's UI scale; safe-area insets everywhere, raised to a 5% TV safe zone (on by default on Xbox);
+  - footer prompts that follow the device in use.
+- **Quick Play.** A bare launch shows the main menu over an arena already generated in the background. Quick Play (focused first) just closes the menu. `?play` (also a PWA shortcut) skips the menu. Share links (`?seed=`) still drop straight into the match.
+- **Pause.** Esc, the controller's Menu button, the on-screen pause button (touch), losing pointer lock, or hiding the tab pauses the whole simulation. From pause: resume, restart, settings, share the seed (`navigator.share` or copy), favourite it, quit to the menu.
+- **Profile in IndexedDB** (`src/platform/storage.ts`, `profile.ts`). One record holds settings, bindings, touch layout, lifetime stats, recent and favourite seeds, the Daily Seed boards, achievements and the benchmark result. It falls back to localStorage, then memory. Phase 2–5 localStorage data migrates once. A **profile code** (`HSP1.…`: deflate, base64url, checksum) exports and imports everything.
+- **Settings** (`src/core/settings.ts`): a typed record plus a schema that the menu renders and imports are validated against. Applying writes into the same live tunables the debug panel edits.
+- **Remappable bindings.** Keyboard keys, mouse buttons, movement keys and controller buttons, captured live. Esc and Menu always pause.
+- **Accessibility:**
+  - three colour-blind palettes (deuteranopia, protanopia, tritanopia) for teams, team names, enemies, health/armour, hit markers and danger;
+  - subtitles on/off with size;
+  - Reduced Motion (defaults from `prefers-reduced-motion`);
+  - screen shake slider;
+  - crosshair editor (style, size, thickness, gap, colour, opacity, outline, centre dot, live preview);
+  - hold or toggle for crouch, alt fire and scoreboard;
+  - high-contrast enemy outline (inverted hull);
+  - Drop Cannon beat window 80 to 200 ms;
+  - UI scale and TV safe zone.
+- **Touch:**
+  - layout editor (drag, resize, opacity, reset);
+  - gyro aim from `devicemotion` rotation rate, with the iOS permission prompt;
+  - haptics on damage, death and frags;
+  - auto-mantle assist (Jump counts as held for the mantle check only);
+  - fullscreen, landscape lock and a screen wake lock during live matches.
+- **Controller rumble** on heavy shots, damage, frags and death (dual-rumble where the browser has it), scaled by a setting.
+- **Performance scaling** (`src/render/scaler.ts`, all unit-tested):
+  - quality tiers in Settings (Auto, Low, Medium, High);
+  - dynamic resolution, 0.6 to 1.0 on mobile and 0.75 to 1.0 elsewhere, against the display's refresh rate;
+  - a first-run benchmark: 60 GPU-synchronised frames at High pick the Auto tier;
+  - mobile thermal step-down: a 20 s median 30% above the learned baseline, for 20 s, while already at the resolution floor, drops one tier.
+- **PWA:**
+  - manifest with any and maskable icons and Quick Play / Daily shortcuts;
+  - a build-generated service worker that precaches every file of the build, so offline play against bots and offline share links work;
+  - install button (Chromium) or the iOS Add to Home Screen hint.
+- **Steam build** (`desktop/`): Electron 45 + steamworks.js 0.4:
+  - an `app://` scheme serving the web build;
+  - achievements (14, `src/platform/achievements.ts`), rich presence, Steam Cloud profile sync, overlay, Steam Deck detection, 1280×800 window and Quit;
+  - development mode uses app id 480 and logs every unlock to `dev-achievements.json`. Without a Steam client it mocks Steam and Cloud locally, so the build always launches;
+  - `scripts/build-depots.mjs` packages Windows, Linux and macOS and writes the `steamcmd` VDFs; `scripts/smoke.mjs` is a headless launch check.
+
+### Measurements (Phase 6)
+
+- **Peak draw calls, triangles and JS heap**, 5 s of play at 1280×720 (`tools/dev/perfBudget.ts`):
+
+  | Mode | Low | Medium / High | Triangles | Heap |
+  |---|---|---|---|---|
+  | Frenzy (8) | 83 | 97 | 37 k | 31–35 MB |
+  | Team (8) | 112 | 126 | 58 k | 34–36 MB |
+  | Duel | 39 | 53 | 22 k | 24–25 MB |
+  | Gauntlet | 116 | 130 | 53 k | 33–35 MB |
+
+  Every mode and tier is inside even the phone budget (150 calls, 400 k triangles, 400 MB).
+- **Frame time is not measured on reference hardware.** None is available here. Headless software WebGL (SwiftShader, CPU) gives 40–120 ms frames, which says nothing about GPUs. Dynamic resolution, the benchmark and thermal step-down are verified by unit tests on synthetic frame times. Device runs (phone, Deck, Xbox, integrated GPU) are the open item for this phase.
+- **Download:** about 300 kB gzipped JS + CSS (no other assets).
+- **Quick Play:**
+  - `?play` is live **4.0 s** after boot on software rendering (budget 10 s);
+  - from the main menu, a controller A press to a live match takes under 5 s, including the 3 s countdown;
+  - both are checked in e2e.
+- **Steam build:** launches headless (xvfb) both from source and as the packaged Linux depot. The page reaches the main menu, `FIRST_FRAG` unlocks through preload → IPC → steamworks.js (mocked: no Steam client in CI) and is logged, and the profile mirrors to the cloud store. Boot to menu takes 3.1 s.
+- **Tests:** 290 unit tests and 12 e2e tests. The new e2e tests cover keyboard-only, controller-only and touch-only menu flows, settings persisting in IndexedDB across a reload, Quick Play timing and offline play through the service worker.
+
+## Phase 5 deliverables
 
 - **Full arsenal** (`src/game/combat/weapons2.ts`): the twelve-slot layout (Prism Rail moves to 9). Every new weapon has a primary, an alt fire and a signature trick, and bots use all of them.
   - 6 Gravity Knot: a lobbed knot opens into a 3 s singularity that pulls fighters, projectiles and pickups. Alt detonates it early as a repulse blast. Trick: Buzzhound blades thrown into a knot orbit it as a saw ring.

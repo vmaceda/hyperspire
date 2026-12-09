@@ -36,6 +36,8 @@ export class InputCollector {
   padConnected = false;
   readonly padAxes = new Float32Array(4); // lx, ly, rx, ry (raw, y down positive)
   padButtons = 0; // bitmask by standard button index (digital, triggers thresholded)
+  /** Buttons arriving as Xbox Edge "Gamepad*" key events (gamepad emulation on). */
+  emuPadButtons = 0;
 
   // Touch
   touchMoveX = 0; // already in -1..1, y forward positive
@@ -94,7 +96,8 @@ export class InputCollector {
    * @param timeMs event timestamp in ms (any monotonic clock); used for double-tap dodge.
    */
   keyDown(code: string, timeMs = -1): void {
-    this.lastDevice = 'kbm';
+    // Xbox Edge's emulated stick arrives as "Gamepad*" keys: still the controller.
+    this.lastDevice = code.startsWith('Gamepad') ? 'gamepad' : 'kbm';
     if (this.keysDown.has(code)) return; // ignore key repeat
     this.keysDown.add(code);
     const slot = WEAPON_KEYS.indexOf(code);
@@ -198,6 +201,13 @@ export class InputCollector {
     this.refreshEdges();
   }
 
+  emulatedPad(button: number, down: boolean): void {
+    this.lastDevice = 'gamepad';
+    if (down) this.emuPadButtons |= 1 << button;
+    else this.emuPadButtons &= ~(1 << button);
+    this.refreshEdges();
+  }
+
   touchMove(x: number, y: number): void {
     this.lastDevice = 'touch';
     this.touchMoveX = x;
@@ -234,6 +244,7 @@ export class InputCollector {
   releaseAll(): void {
     this.keysDown.clear();
     this.mouseButtons = 0;
+    this.emuPadButtons = 0;
     this.touchHeld = 0;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
@@ -261,9 +272,10 @@ export class InputCollector {
       const a = this.mouseMap[i]!;
       if (a >= 0 && this.mouseButtons & (1 << i)) held |= 1 << a;
     }
+    const pb = this.padButtons | this.emuPadButtons;
     for (let i = 0; i < this.padMap.length; i++) {
       const a = this.padMap[i]!;
-      if (a >= 0 && this.padButtons & (1 << i)) held |= 1 << a;
+      if (a >= 0 && pb & (1 << i)) held |= 1 << a;
     }
     return held;
   }
