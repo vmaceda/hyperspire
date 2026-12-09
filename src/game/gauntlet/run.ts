@@ -347,6 +347,20 @@ export class GauntletRun {
     this.nav?.setBlocked(this.blocked);
   }
 
+  /**
+   * Respawn point for a room: the course node inside it nearest the hero (on the floor:
+   * the hero may have entered mid-jump over a pit), facing the room's centre.
+   */
+  private setCheckpoint(seg: Segment): void {
+    const h = this.hero.s;
+    const v = this.nav ? this.nearestReachable(h.x, h.y, h.z, seg.space.id) : -1;
+    const g = this.nav?.nav;
+    const x = g && v >= 0 ? g.x(v) : h.x;
+    const y = g && v >= 0 ? g.y(v) + 0.05 : h.y;
+    const z = g && v >= 0 ? g.z(v) : h.z;
+    this.checkpoint = { pos: [x, y, z], yaw: Math.atan2(-(seg.cx - x), -(seg.cz - z)), node: v, team: 0 };
+  }
+
   /** Nav node of the next place to go (the runner bot's objective). */
   objective(): number {
     if (!this.nav) return -1;
@@ -489,8 +503,23 @@ export class GauntletRun {
         const f = this.enemies[i]!;
         if (!f.alive || f === this.boss) {
           this.hidden[i] = 0;
+          this.quiet[i] = 0;
+          this.moves[i] = 0;
+          this.lastHp[i] = 0;
           continue;
         }
+        // Untouched for too long (seen but out of reach of any shot): redeploy, and after
+        // two fruitless redeploys it burns out.
+        if (f.s.health < this.lastHp[i]! || this.lastHp[i]! <= 0) {
+          this.quiet[i] = 0;
+          this.moves[i] = 0;
+        } else if ((this.quiet[i]! += dt) > t.relocateAfter * 2) {
+          this.quiet[i] = 0;
+          if (++this.moves[i]! > 2) this.sys.damage(f, -1, 1e6, WeaponId.Tally);
+          else this.relocate(f);
+        }
+        this.lastHp[i] = f.alive ? f.s.health : 0;
+        if (!f.alive) continue;
         if (this.world.lineOfSight(hx, hy, hz, f.s.x, f.s.y + f.s.height * 0.6, f.s.z, sys.hit)) this.hidden[i] = 0;
         else if ((this.hidden[i]! += dt) > t.relocateAfter) {
           // Redeploy into view; if nowhere fits, it burns out after a second wait.
@@ -500,6 +529,22 @@ export class GauntletRun {
           }
         }
       }
+    }
+
+    // ---- Rescue: grounded off the course (a pit with no way out) for 4 s: back to the checkpoint ----
+    if (hero.alive && hero.s.grounded && this.nav && this.reach.length) {
+      const v = this.nav.index.nearest(hero.s.x, hero.s.y, hero.s.z);
+      if (v >= 0 && !this.reach[v]) {
+        if ((this.offCourseT += dt) > 4) {
+          this.offCourseT = 0;
+          const c = this.checkpoint.pos;
+          sys.emit(E.Gauntlet, hero.id, hero.id, 0, GauntletEvent.Blink, 0, hero.s.x, hero.s.y + 1, hero.s.z, c[0], c[1] + 1, c[2]);
+          hero.s.x = hero.prev.x = c[0];
+          hero.s.y = hero.prev.y = c[1];
+          hero.s.z = hero.prev.z = c[2];
+          hero.s.vx = hero.s.vy = hero.s.vz = 0;
+        }
+      } else this.offCourseT = 0;
     }
 
     // ---- Calm regen between fights ----
@@ -520,7 +565,7 @@ export class GauntletRun {
       for (let j = this.current + 1; j <= this.unlocked && j < this.segments.length; j++) {
         if (this.inside(hero, this.segments[j]!)) {
           this.current = j;
-          this.checkpoint = { pos: [hero.s.x, hero.s.y, hero.s.z], yaw: hero.s.yaw, node: -1, team: 0 };
+          this.setCheckpoint(this.segments[j]!);
           break;
         }
       }
@@ -586,7 +631,33 @@ export class GauntletRun {
       this.unlocked = Math.max(this.unlocked, j + 1);
       for (const m of next.seals) m.active = false;
       this.rebuildBlocked();
+      this.clearRoute(seg, next);
     }
+  }
+
+  /**
+   * The rooms are a spine, but the corridor between two consecutive rooms can pass a
+   * later room's doorway. If the next room cannot be reached with the later seals shut,
+   * open the seals of every room the unsealed route crosses (never strand the run).
+   */
+  private clearRoute(from: Segment, to: Segment): void {
+    const nav = this.nav;
+    if (!nav) return;
+    const a = this.nearestReachable(from.cx, from.floorY, from.cz, from.space.id);
+    const b = this.nearestReachable(to.cx, to.floorY, to.cz, to.space.id);
+    if (a < 0 || b < 0 || nav.path(a, b).nodes.length) return;
+    nav.setBlocked(null);
+    const p = nav.path(a, b);
+    const g = nav.nav;
+    for (let k = 0; k + 1 < p.nodes.length; k++) {
+      const u = p.nodes[k]!;
+      const w = p.nodes[k + 1]!;
+      for (const e of g.out[u]!) {
+        if (g.edges[e * 3 + 1] !== w) continue;
+        for (const sg of this.segments) if (sg.sealEdges.includes(e)) for (const m of sg.seals) m.active = false;
+      }
+    }
+    this.rebuildBlocked();
   }
 
   // ===================================================================================
@@ -691,6 +762,11 @@ export class GauntletRun {
   // Stalkers and mines
 
   private readonly hidden = new Float32Array(64);
+  private readonly quiet = new Float32Array(64);
+  private readonly lastHp = new Float32Array(64);
+  private readonly moves = new Uint8Array(64);
+  /** Seconds the hero has stood off the course (a pocket with no way back). */
+  private offCourseT = 0;
 
   /** Move `f` to a random reachable node of the current segment the hero can see, at fair range. */
   private relocate(f: Fighter): boolean {

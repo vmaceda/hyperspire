@@ -158,6 +158,9 @@ export class BotBrain {
   private lastProgress = Infinity;
   /** Edge execution: 0 walk, 1 pad flight, 2 gap (before take-off), 3 gap airborne. */
   private edgeMode = 0;
+  /** Backing off from a tall climb for a run-up. */
+  private climbBack = false;
+  private holdJump = false;
   /** Gap technique for the current gap edge: 0 hop, 1 jump, 2 dodge. */
   private gapTech = 1;
   private gapDouble = false;
@@ -409,7 +412,21 @@ export class BotBrain {
         if (ev & MoveEvent.Teleport) this.arrive(true);
       } else {
         if (kind === NavEdgeKind.Drop) trustPath = true;
-        if (kind === NavEdgeKind.Climb && s.grounded && dh < 2.2 && ny > s.y + 0.5) this.wantJump = true;
+        if (kind === NavEdgeKind.Climb && ny > s.y + 0.5) {
+          // Tall ledges need a running jump: too close and slow, back off for a run-up
+          // (past 2.8 m), then jump from 1.8-2.4 m out at speed.
+          const v = Math.hypot(s.vx, s.vz);
+          if (this.climbBack) {
+            if (dh > 2.8 || !s.grounded) this.climbBack = false;
+            else {
+              wx = -wx;
+              wz = -wz;
+            }
+          } else if (s.grounded && dh < 1.7 && v < 3 && ny > s.y + 1.4) this.climbBack = true;
+          if (!this.climbBack && s.grounded && dh < 2.4 && (v > 3 || dh < 1.7 || ny <= s.y + 1.4)) this.wantJump = true;
+          // Airborne: keep jump held so the controller mantles onto the ledge.
+          if (!s.grounded) this.holdJump = true;
+        }
         if (dh < 0.9 && Math.abs(ny - s.y) < 1.6) this.arrive(true);
         else if (dh > 4.5 && s.grounded) {
           // Pushed off the path (knockback, a fight): plan again from where we are.
@@ -543,6 +560,10 @@ export class BotBrain {
       out.pressed |= bit(Action.Jump);
       out.held |= bit(Action.Jump);
       this.wantJump = false;
+    }
+    if (this.holdJump) {
+      out.held |= bit(Action.Jump);
+      this.holdJump = false;
     }
     if (this.wantDodge) {
       out.pressed |= bit(Action.Dodge);
