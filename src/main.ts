@@ -556,6 +556,19 @@ const thermal = new ThermalMonitor();
 /** Display refresh interval, learned from the first frames (rAF is vsync-paced). */
 const refreshSamples: number[] = [];
 let bench: { frames: number[]; warm: number; prev: QualityTier } | null = null;
+{
+  // Debug panel: dynamic resolution and thermal tunables (live).
+  const f = panel.gui.addFolder('Scaling (dynamic res, thermal)');
+  f.add(dynRes, 'enabled').name('dynamic resolution');
+  f.add(dynRes, 'min', 0.4, 1, 0.05).name('min render scale');
+  f.add(dynRes, 'targetMs', 4, 40, 0.1).name('target frame ms').listen();
+  f.add(dynRes, 'step', 0.01, 0.2, 0.01).name('scale step');
+  f.add(dynRes, 'scale', 0.4, 1, 0.01).name('current scale').listen().disable();
+  f.add(thermal, 'rise', 1.05, 2, 0.05).name('thermal rise ×');
+  f.add(thermal, 'sustainSeconds', 5, 120, 1).name('thermal sustain s');
+  f.add({ bench: () => startBenchmark() }, 'bench').name('run benchmark');
+  f.close();
+}
 
 function startBenchmark(): void {
   if (bench || qualityOverride) return;

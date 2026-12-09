@@ -104,7 +104,11 @@ export class TouchEditor {
     this.select(i);
     const b = this.layout[i]!;
     const el = this.els[i]!;
-    el.setPointerCapture?.(e.pointerId);
+    try {
+      el.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* synthetic or already-ended pointer */
+    }
     const sx = e.clientX;
     const sy = e.clientY;
     const r0 = b.right;

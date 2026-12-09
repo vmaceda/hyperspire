@@ -43,9 +43,9 @@ self.addEventListener('fetch', (event) => {
           if (res.ok) void caches.open(CACHE).then((c) => c.put('index.html', copy));
           return res;
         })
-        .catch(() => caches.match('index.html', { ignoreSearch: true }).then((r) => r || caches.match('./'))),
+        .catch(() => caches.match('index.html', { ignoreSearch: true, ignoreVary: true }).then((r) => r || caches.match('./'))),
     );
     return;
   }
-  event.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => hit || fetch(req)));
+  event.respondWith(caches.match(req, { ignoreSearch: true, ignoreVary: true }).then((hit) => hit || fetch(req)));
 });

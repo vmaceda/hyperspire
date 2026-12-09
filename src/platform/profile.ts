@@ -8,7 +8,7 @@
  * the Steam Cloud save file.
  *
  * Profile code format: `HSP1.<payload>.<check>`, where payload is base64url of the
- * deflate-raw compressed JSON (or of the plain JSON, prefixed "j", where
+ * deflate-raw compressed JSON prefixed "z" (or of the plain JSON prefixed "j", where
  * CompressionStream is missing) and check is the FNV-1a 32-bit hash of the JSON in hex.
  */
 import { sanitizeSettings, defaultSettings, type Settings } from '../core/settings';
@@ -167,7 +167,7 @@ export async function exportProfileCode(p: Profile): Promise<string> {
   const json = JSON.stringify(p);
   const raw = new TextEncoder().encode(json);
   let payload: string;
-  if (typeof CompressionStream !== 'undefined') payload = toB64Url(await pipe(raw, new CompressionStream('deflate-raw')));
+  if (typeof CompressionStream !== 'undefined') payload = 'z' + toB64Url(await pipe(raw, new CompressionStream('deflate-raw')));
   else payload = 'j' + toB64Url(raw);
   return `HSP1.${payload}.${fnv1a(json)}`;
 }
@@ -179,7 +179,10 @@ export async function importProfileCode(code: string, now = Date.now()): Promise
   const [, payload, check] = parts as [string, string, string];
   let json: string;
   try {
-    const bytes = payload.startsWith('j') ? fromB64Url(payload.slice(1)) : await pipe(fromB64Url(payload), new DecompressionStream('deflate-raw'));
+    const kind = payload[0];
+    const body = fromB64Url(payload.slice(1));
+    if (kind !== 'z' && kind !== 'j') throw new Error('bad kind');
+    const bytes = kind === 'j' ? body : await pipe(body, new DecompressionStream('deflate-raw'));
     json = new TextDecoder().decode(bytes);
   } catch {
     throw new Error('The code is damaged (could not decode it).');

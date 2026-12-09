@@ -26,7 +26,10 @@ export function initPwa(changed: () => void): void {
   const sw = navigator.serviceWorker as ServiceWorkerContainer | undefined;
   if (import.meta.env.PROD && sw && /^https?:$/.test(location.protocol) && !/Electron/i.test(navigator.userAgent)) {
     // The worker is emitted by the build (vite.config.ts) next to index.html.
-    window.addEventListener('load', () => void sw.register('./sw.js').catch(() => undefined));
+    // main.ts awaits the profile before getting here, so `load` may already have fired.
+    const register = (): void => void sw.register('./sw.js').catch(() => undefined);
+    if (document.readyState === 'complete') register();
+    else window.addEventListener('load', register, { once: true });
   }
 }
 
