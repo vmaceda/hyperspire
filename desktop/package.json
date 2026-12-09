@@ -1,0 +1,20 @@
+{
+  "name": "hyperspire-desktop",
+  "version": "0.0.1",
+  "private": true,
+  "description": "HYPERSPIRE Steam build: Electron shell around the web build, with steamworks.js.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron . --dev",
+    "build:web": "pnpm --dir .. build && node scripts/copy-web.mjs",
+    "package": "node scripts/build-depots.mjs",
+    "smoke": "node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "steamworks.js": "0.4.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^19.0.0",
+    "electron": "45.6.2"
+  }
+}

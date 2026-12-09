@@ -47,6 +47,8 @@ export interface MenuContext {
   install: { available: () => boolean; prompt: () => void; hint: () => string | null };
   fullscreen: { available: () => boolean; toggle: () => void };
   storageKind: () => string;
+  /** Desktop (Steam) build only: quit the app. */
+  quit?: () => void;
 }
 
 const MODES: ModeId[] = ['frenzy', 'duel', 'team', 'gauntlet'];
@@ -99,6 +101,7 @@ export class GameMenus {
         else if (c.install.hint()) rows.push({ kind: 'text', html: c.install.hint()! });
         if (c.fullscreen.available()) rows.push({ kind: 'button', id: 'fullscreen', label: 'Full screen', action: () => c.fullscreen.toggle() });
         rows.push({ kind: 'button', id: 'credits', label: 'Credits', action: () => this.m.push(this.credits()) });
+        if (c.quit) rows.push({ kind: 'button', id: 'quit-app', label: 'Quit', action: c.quit });
         return rows;
       },
     };

@@ -1,0 +1,13 @@
+"DepotBuild"
+{
+	"DepotID" "__DEPOT_MAC__"
+	"ContentRoot" "../out/HYPERSPIRE-darwin-universal/"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"Recursive" "1"
+	}
+	"FileExclusion" "*.pdb"
+	"FileExclusion" "steam_appid.txt"
+}

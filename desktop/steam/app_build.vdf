@@ -1,0 +1,15 @@
+"AppBuild"
+{
+	"AppID" "__APP_ID__"
+	"Desc" "HYPERSPIRE __VERSION__"
+	"BuildOutput" "./output/"
+	"ContentRoot" "../out/"
+	"SetLive" ""
+	"Preview" "0"
+	"Depots"
+	{
+		"__DEPOT_WINDOWS__" "depot_build_windows.vdf"
+		"__DEPOT_LINUX__" "depot_build_linux.vdf"
+		"__DEPOT_MAC__" "depot_build_mac.vdf"
+	}
+}

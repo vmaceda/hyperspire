@@ -1,0 +1,24 @@
+{
+  "name": "HYPERSPIRE",
+  "short_name": "HYPERSPIRE",
+  "description": "A procedurally generated run-and-gun arena shooter. Every seed is a new arena.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#05060c",
+  "theme_color": "#05060c",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Quick Play", "short_name": "Quick Play", "url": "./?play", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Daily Gauntlet", "short_name": "Daily", "url": "./?play&mode=gauntlet&daily", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

@@ -63,7 +63,7 @@ import { navFromData } from './render/mapOverlays';
 import { bit } from './input/actions';
 import { WEAPON_INFO } from './game/combat/config';
 import { openKV } from './platform/storage';
-import { ProfileStore } from './platform/profile';
+import { ProfileStore, sanitizeProfile } from './platform/profile';
 import { Achievements } from './platform/achievements';
 import { applySettings, type Settings } from './core/settings';
 import type { QualityTier } from './core/config';
@@ -520,6 +520,7 @@ const gameMenus = new GameMenus(menus, {
     available: () => (native ? true : fullscreenAvailable()),
     toggle: () => (native ? native.setFullscreen(!document.fullscreenElement) : void toggleFullscreen()),
   },
+  quit: native ? () => void profileStore.flush().then(() => native.quit()) : undefined,
   storageKind: () => (profileStore.backend === 'indexeddb' ? 'IndexedDB' : profileStore.backend === 'localstorage' ? 'localStorage' : 'memory only (private browsing?)'),
 });
 initPwa(() => {
@@ -1418,7 +1419,6 @@ if (native) {
   try {
     const raw = await native.cloudRead('profile.json');
     if (raw) {
-      const { sanitizeProfile } = await import('./platform/profile');
       const cloud = sanitizeProfile(JSON.parse(raw));
       if (cloud.updated > prof().updated) await profileStore.replace(cloud);
     }
@@ -1435,6 +1435,8 @@ if (settings().gyroAim) void gyro.enable(); // Android grants without a prompt; 
 // the main menu over an arena generated in the background, so Quick Play is instant.
 const direct = params.has('seed') || params.has('map') || params.has('play');
 if (!direct) choice = { seed: randomSeed(), mode: 'frenzy' };
+// ?play (Quick Play shortcut): a new arena; with &daily, today's Daily Seed.
+else if (params.has('play') && !params.has('seed')) choice = { ...choice, seed: params.has('daily') ? dailySeed() : randomSeed() };
 if (params.get('map') === 'lab') loadLab();
 else await loadMap(choice, direct);
 loading.style.display = mapReady && currentMap ? 'none' : loading.style.display;

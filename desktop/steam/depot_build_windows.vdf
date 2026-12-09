@@ -1,0 +1,13 @@
+"DepotBuild"
+{
+	"DepotID" "__DEPOT_WINDOWS__"
+	"ContentRoot" "../out/HYPERSPIRE-win32-x64/"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"Recursive" "1"
+	}
+	"FileExclusion" "*.pdb"
+	"FileExclusion" "steam_appid.txt"
+}
