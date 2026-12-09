@@ -137,3 +137,23 @@ One line per default chosen, with the reason. Newest phase at the bottom.
 - **The frame budget follows the display.** The refresh rate is learned from the first 90 frames, so a 120 Hz desktop scales against 8.3 ms and a phone against 16.7 ms (mobile capped at 60).
 - **Thermal step-down is one-way per session.** Dropping a tier after sustained slowdown and never climbing back avoids oscillating as the device heats and cools.
 - **Budgets for calls, triangles and memory were measured headless; frame time was not.** The container has no GPU or reference devices, so frame-time acceptance on phone, Deck, Xbox and integrated GPU remains open (see ROADMAP).
+
+## Phase 7
+
+- **The server runs the same sim as the client.** `GameSim` gained human seats (fighters 0..n-1, stepped from input) and a mirror mode (every fighter, no brains, state written by snapshots). One codebase, one set of rules; bots, items, remixes and objectives behave identically online and off.
+- **JSON for control, binary for gameplay.** Lobby, vote and start messages are rare and easier to debug as text. Input (about 50 bytes a tick) and snapshots are hand-packed binary with a fixed schema (`src/net/snapshot.ts`), so no serialiser runs per tick and nothing allocates in the hot path.
+- **WebSockets first; WebTransport deferred.** WebSockets work in every target browser (Xbox Edge and Electron included) and through ordinary hosting. WebTransport needs HTTP/3 with TLS on the server and is missing from some targets. The `Link` interface keeps the transport swappable; datagrams for snapshots are the natural next step.
+- **Snapshots send my own fighter in full and everyone else's public state.** Private state (ammo, cooldowns, my exact movement state) goes only to its owner, which keeps snapshots smaller and avoids leaking information.
+- **Ids are permuted so local fighter 0 is always me.** The client swaps my server id with 0, so every renderer, HUD and audio path written for offline play works unchanged online.
+- **Prediction covers movement only.** Weapons, damage, items and objectives come from the server; the client predicts my position with the same controller and replays unacknowledged input after each snapshot. Muzzle flashes, tracers and hits come from the server's events, so they show about one round trip after the trigger pull. Predicting my own shot effects is a tuning item.
+- **Lag compensation rewinds hitscan and melee, not projectiles.** Projectiles are simulated on the server from the moment they arrive; rewinding them would let a high-ping player shoot around corners. Rewind is capped at 200 ms so a very laggy shooter cannot hit someone who has long since reached cover.
+- **Interpolation 50 ms, never extrapolated.** Others are drawn between the two newest snapshots, 50 ms behind (1.5 snapshot intervals at 30 Hz). Drawing past the newest snapshot would make the server rewind to a moment no one saw; clamping to it is what brings rewind agreement to 99.6%.
+- **The client paces itself to the server's input queue.** Each snapshot reports how many of my inputs are waiting; the client stretches its clock by up to ±3% to hold that at two. A short queue absorbs jitter; a longer one would add latency. If the queue runs over six, the oldest inputs merge (presses kept) rather than adding delay.
+- **The server repeats the last held buttons when input is late,** with no new look and no new presses, so a lost packet looks like holding still on the trigger rather than letting go.
+- **A leaver's fighter goes to a tier-4 bot** (`GameSim.takeOver`), so scores, team sizes and objectives keep working.
+- **Map generation blocks the server tick** for the 0.3 to 1 s it takes. Acceptable for a handful of rooms; a worker thread for generation is the fix when a server hosts many rooms.
+- **No mutators online yet,** and late joiners wait for the next match. Both keep the first online version simple; mutators need a vote UI and the snapshot already carries their effects.
+- **Clients must have the same generator version as the server.** The start message carries it and the client refuses a mismatch, since a different version would build a different arena from the same seed. The client generates with the default generator settings, ignoring debug-panel changes.
+- **Deploy target is open.** `pnpm server` runs anywhere Node 22 runs. GitHub Pages serves only static files, so online play from the deployed site needs a separately hosted server (any WebSocket-capable host) and its address in *Play online → Server*.
+- **Online matches never pause.** Menus stay usable mid-match but send no input; hitstop is off online, since it would stall the input stream.
+

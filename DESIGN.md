@@ -297,6 +297,44 @@ All in `src/render/scaler.ts`, tunable in the debug panel's Scaling folder.
 | Hold or toggle | hold for crouch, alt fire, scoreboard | |
 | Enemy outline | off; hull scale 1.12 / 1.05 / 1.12 | High contrast colour from palette |
 
+## Objective modes (Phase 7) **[live]**
+
+All in `src/game/objectives.ts` (`objectiveTunables`).
+
+| Value | Start | Notes |
+|---|---|---|
+| Core Heist capture limit | 3 | Time limit 600 s |
+| Core touch radius | 1.8 m | Take the enemy core, or return your dropped one |
+| Capture radius | 2.6 m | Around your own core's home pad, with your core at home |
+| Dropped core returns | 20 s | Or at once below the kill plane or in a hazard |
+| Heist bot roles | odd seats attack, even seats defend | |
+| King of the Spire score limit | 90 | 1 point a second held alone; time limit 600 s |
+| Hill radius / height | 4.5 m / 3 m | A cylinder over the site |
+| Hill moves | every 60 s and on every Live Remix | |
+| Hill sites | 4 highest reachable nav nodes, at least 18 m apart | |
+
+## Online (Phase 7) **[live]**
+
+Server values in `src/net/server.ts` (`serverTunables`); client values in `src/net/client.ts` (`netTunables`, debug panel *Net* folder); rewind in `src/game/lagComp.ts`.
+
+| Value | Start | Notes |
+|---|---|---|
+| Server tick | 60 Hz | Same fixed step as offline |
+| Snapshot rate | every 2 ticks (30 Hz) | |
+| Players per room | 8 | Bots fill the arena's seats |
+| Lobby countdown / results | 3 s / 8 s | |
+| Load timeout | 15 s | The match starts without anyone still generating |
+| Bot tier online | 4 | Also takes over leavers |
+| Vote | 3 options from Frenzy, Team Frenzy, Core Heist, King of the Spire (+ Duel with exactly 2 players) | |
+| Input queue cap | 6 | Older inputs merge (presses kept) |
+| Interpolation delay | 50 ms | Others drawn this far behind the newest snapshot, never ahead of it |
+| Correction smoothing | 80 ms | Camera offset decay after a reconciliation; snaps above 4 m |
+| Target input queue | 2 ticks | Client clock dilation keeps the server's queue here |
+| Max clock dilation | ±3% | |
+| Lag-comp history | 32 ticks | |
+| Max rewind | 200 ms | |
+| Teleport detection | > 6 m between snapshots | Interpolation restarts |
+
 ## Performance budgets
 
 | Target | Resolution | Frame rate | Draw calls | Triangles | Memory |

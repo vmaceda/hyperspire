@@ -10,6 +10,12 @@ HYPERSPIRE ships only code-generated assets, assets created in this repository, 
 | three-mesh-bvh | Fast ray and capsule queries against level geometry | MIT |
 | lil-gui | Debug panel | MIT |
 
+Game server only (`server/`, not in the web build):
+
+| Package | Use | Licence |
+|---|---|---|
+| ws | WebSocket server | MIT |
+
 Desktop build only (`desktop/`, not in the web build):
 
 | Package | Use | Licence |

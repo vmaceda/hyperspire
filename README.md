@@ -2,7 +2,7 @@
 
 A browser-first, run-and-gun arena shooter in which every stage is generated from a seed you can share by voice, such as `NEON-FERRY-ORBIT-77`. It plays with keyboard and mouse, an Xbox controller or touch, and later ships to Steam, Steam Deck, Xbox (Edge) and mobile from one TypeScript codebase.
 
-**Status: Phase 6 (platforms and accessibility).** A bare launch now opens a controller-, keyboard- and touch-navigable main menu (Quick Play is one press), with Settings, remappable bindings, accessibility options, a profile stored in IndexedDB, achievements, a PWA that plays offline, and an Electron/Steam build in `desktop/`. Phase 5 added: Every load builds a fresh arena from a seed (today's Daily Seed by default). Arena modes pit you against bots: Frenzy, Duel or Team Frenzy, with eight original contestants at skill tiers 1 to 8. The new **Gauntlet Run** (`?mode=gauntlet`) is a solo run through sealed rooms of enemies to the Foreman's Construct, against the clock and par, with a style multiplier and a local Daily Seed leaderboard. Twelve weapons plus the Last Light super weapon, Overclock mods from Chaos Crates, nine stackable mutators, six themes, Live Remix (the arena rebuilds itself every minute), an arena assembly intro and an adaptive soundtrack on the game's beat clock. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
+**Status: Phase 7 (online).** Play online with up to 8 people against an authoritative server (`pnpm server`): lobbies with seed voting, client prediction, lag-compensated hitscan, and two new modes, Core Heist and King of the Spire (also offline against bots). Phase 6 added: a bare launch opens a controller-, keyboard- and touch-navigable main menu (Quick Play is one press), with Settings, remappable bindings, accessibility options, a profile stored in IndexedDB, achievements, a PWA that plays offline, and an Electron/Steam build in `desktop/`. Phase 5 added: Every load builds a fresh arena from a seed (today's Daily Seed by default). Arena modes pit you against bots: Frenzy, Duel or Team Frenzy, with eight original contestants at skill tiers 1 to 8. The new **Gauntlet Run** (`?mode=gauntlet`) is a solo run through sealed rooms of enemies to the Foreman's Construct, against the clock and par, with a style multiplier and a local Daily Seed leaderboard. Twelve weapons plus the Last Light super weapon, Overclock mods from Chaos Crates, nine stackable mutators, six themes, Live Remix (the arena rebuilds itself every minute), an arena assembly intro and an adaptive soundtrack on the game's beat clock. The Phase 1 MOVEMENT LAB (no combat) is still at `?map=lab`. See [ROADMAP.md](ROADMAP.md) for the plan and [PROMPT.md](PROMPT.md) for the full design brief.
 
 ## Run it
 
@@ -68,7 +68,7 @@ You can switch device at any time; the on-screen hints change to match.
 
 ## Trying the bots and modes
 
-- `?mode=frenzy|duel|team` picks the mode (with the seed, as above). `?bots=N` sets the bot count (0 to 11) and `?tier=T` their skill (1 = beginner, 4 = default, 8 = expert).
+- `?mode=frenzy|duel|team|heist|koth` picks the mode (with the seed, as above). `?bots=N` sets the bot count (0 to 11) and `?tier=T` their skill (1 = beginner, 4 = default, 8 = expert).
 - The debug panel's **Bots** folder has count, tier, mixed tiers, shoot back and taunts; **Match and Hype** has the limits, countdown and every Hype weight. **Restart match** applies the changes.
 - Tab (or View) shows the scoreboard with each bot's role and tier. When the match ends, fire or Enter starts a rematch on the same arena and G builds a new one.
 - `pnpm bench:bots` runs headless duels between tiers (`--a 4 --b 2 --seeds 40 --minutes 3`).
@@ -104,6 +104,22 @@ You can switch device at any time; the on-screen hints change to match.
 - Menus work with a controller (D-pad/stick, A, B, LB/RB for tabs), the keyboard (arrows or WASD, Enter, Esc, Q/E) or touch alone.
 - **Profile → Profile code** exports or imports your whole profile (settings, bindings, stats, seeds, boards, achievements) as text.
 
+## Playing online
+
+Online play needs the game server running somewhere:
+
+```bash
+pnpm server
+```
+
+It listens on port 8787 (`PORT` to change) with WebSockets on `/ws` and a health check on `/healthz`. With `pnpm dev` or `pnpm preview` running on the same machine, the game finds it at the default address, because both proxy `/ws` to port 8787. Otherwise enter the address in *Play online → Server* (`host:8787`, or `wss://…` behind TLS) or add `?server=host:8787` to the URL.
+
+In the game: Main menu → **Play online** → **Quick Match** (any open room) or **Create room** (share the four-letter code) or **Join by code**. In the lobby, vote for one of three seeds and modes, then **Ready**. When everyone is ready a 3 s countdown starts. Bots fill the empty seats, and after the results the room votes again.
+
+The modes online are Frenzy, Team Frenzy, Core Heist and King of the Spire (and Duel with exactly two players). Core Heist and King of the Spire are also in *Custom match* offline against bots.
+
+To try latency without a network, `pnpm net:harness` runs 8 simulated clients at 100 ms against an in-process server and prints corrections, rewind agreement, bandwidth and server tick time (`--clients`, `--rtt`, `--jitter`, `--seconds`, `--mode`, `--nofire`).
+
 ## Install as an app (PWA)
 
 The production build is a PWA. In Chromium browsers use *Install* in the main menu; on iOS use Share → Add to Home Screen. After one visit the game plays offline against bots, share links included.
@@ -116,15 +132,17 @@ The production build is a PWA. In Chromium browsers use *Install* in the main me
 | `pnpm build` | Typecheck and production build to `dist/` |
 | `pnpm preview` | Serve the production build on port 4173 |
 | `pnpm test` | Vitest unit tests |
-| `pnpm e2e` | Playwright smoke test against the production build (run `pnpm build` first) |
+| `pnpm e2e` | Playwright tests against the production build and a local game server (run `pnpm build` first) |
 | `pnpm typecheck` | TypeScript only |
 | `pnpm bench:bots` | Headless duels between bot tiers; prints wins, frags and accuracy (`--a`, `--b`, `--seeds`, `--minutes`) |
 | `pnpm exec tsx tools/dev/perfBudget.ts` | Peak draw calls, triangles and heap per mode and tier (against a running dev server on 5199, or `--url`) |
+| `pnpm server` | Game server for online play (port 8787 or `PORT`) |
+| `pnpm net:harness` | Simulated 8-client latency test against an in-process server |
 | `pnpm seeds` | Generate 1,000 seeds headless and report failures, retries and timings (`--count`, `--mode`, `--theme`, `--budget`, `--out`) |
 
 ## Deploys
 
-- Every push and pull request runs CI: typecheck, unit tests, build, the smoke test, and a generator batch (200 Frenzy seeds and 50 of each other mode).
+- Every push and pull request runs CI: typecheck, unit tests, build, the e2e tests (including two browsers playing online against a local game server), and a generator batch (200 Frenzy seeds and 50 of each other mode).
 - `main` deploys to GitHub Pages from the `gh-pages` branch.
 - Each pull request gets a preview at `/pr-preview/pr-<number>/` with a link posted on the PR.
 

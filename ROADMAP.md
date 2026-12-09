@@ -17,7 +17,41 @@ A browser-first run-and-gun arena shooter in which every stage is generated from
 | 4. Bots and arena modes | Navigation from the generator, utility brains, eight personalities, Frenzy, Duel, Team Frenzy, scoreboard, Hype meter | Tier 4 bot beats a novice and loses to an experienced player; bots use pads, dodges, pickups; 11 bots at 60 fps on integrated GPU | Approved |
 | 5. Gauntlet Run and full arsenal | Remaining six weapons, Last Light, Overclock mods, Gauntlet enemies, encounter director, the Foreman's Construct boss, six themes, Live Remix, arena assembly intro, adaptive music, local Daily Seed leaderboard | Daily Seed run lasts 8 to 12 minutes; every mutator works; remixes never strand anyone | Approved |
 | 6. Platform polish | PWA, touch layout editor, gyro aim, Xbox Edge 10-foot pass, Electron and Steamworks build, accessibility, quality tiers, thermal handling | Every budget met on reference devices; full menu flow without a mouse; Steam build launches with achievements in dev mode | Approved |
-| 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Not started |
+| 7. Online (optional) | Authoritative server, prediction and reconciliation, lag compensation, lobbies with seed voting, Core Heist and King of the Spire online | 8 players at 100 ms simulated latency feel responsive; hitscan rewinds agree within one tick | Awaiting approval |
+
+## Phase 7 deliverables
+
+- **Two new modes, offline and online** (`src/game/objectives.ts`):
+  - **Core Heist** (teams, large arenas): each team's core sits at the middle of its spawns. Touch the enemy core to take it, bring it to your own core's pad to capture. Dying, teleporting or falling drops it; it returns home after 20 s or when it falls into a hazard. First to 3 captures, or 10 minutes.
+  - **King of the Spire** (free for all): a hill on one of the four highest reachable spots, at least 18 m apart. Standing on it alone scores a point a second; two or more contest it. It moves every 60 s and on every Live Remix. First to 90, or 10 minutes.
+  - Bots play both: in Heist odd seats attack and even seats defend, and in King of the Spire they head for the hill. HUD strips, scoreboard columns, Foreman callouts and in-world markers (core octahedrons, pads and beams; the hill ring and beam in the holder's colour).
+- **Authoritative server** (`src/net/server.ts`, `server/main.ts`): one Node process, `ws` WebSockets on `/ws`, `/healthz` for checks. The server runs the same deterministic sim at 60 Hz. Bots fill empty seats, and a player who leaves is handed to a bot mid-match.
+- **Lobbies with seed voting:** Quick Match (first open room) or a private room with a four-letter code; up to 8 players. Each round offers three seed and mode options (Duel joins the list when exactly two are in the room). When everyone is ready a 3 s countdown starts, and the most-voted option wins. After the results (8 s) the room votes again. Late joiners wait for the next match.
+- **Wire format** (`src/net/snapshot.ts`, `protocol.ts`): JSON for control messages; binary for input (about 50 bytes a tick) and 30 Hz snapshots (the full state of my fighter, every other fighter's public state, projectiles, areas, items, objective, match and events).
+- **Client prediction and reconciliation** (`src/net/client.ts`): my movement is predicted with the same controller; each snapshot resets me to the server state and replays unacknowledged input. The camera eases out any correction over 80 ms. Everyone else is drawn 50 ms behind, interpolated between snapshots. The client stretches its clock up to ±3% to keep the server's queue of its input at two ticks.
+- **Lag compensation** (`src/game/lagComp.ts`): every hitscan and melee from a human rewinds the other fighters to the moment that player saw (32-tick history, at most 200 ms back), then restores them.
+- **In the browser:** Main menu → *Play online* (name, server address, Quick Match, Create room, Join by code) → the lobby (code, players with ready state and ping, three votes, Ready, Leave, countdown). Online matches never pause; menus send no input. Rematch, respawn, new seed and noclip keys are off online. The debug panel's *Net* folder tunes interpolation, smoothing and pacing and shows RTT, server queue, corrections and download rate.
+- **Latency harness** (`tools/dev/netHarness.ts`, `pnpm net:harness`): N clients with simulated latency and jitter against an in-process server on a virtual clock, scripted to move and fire. It reports corrections, rewind agreement, input delay, bandwidth and server tick time. A unit test runs the acceptance case.
+
+### Measurements (Phase 7)
+
+- **Acceptance harness:** 8 clients at 100 ms round trip (±10 ms jitter), 30 s, every client running and firing hitscan; 4 bots fill the 12 seats.
+
+  | | Frenzy | Core Heist | King of the Spire |
+  |---|---|---|---|
+  | Hitscan rewinds within one tick of what the shooter saw | 99.7% | 99.5% | 99.6% |
+  | Mean rewind error | 0.03 ticks | 0.04 ticks | 0.03 ticks |
+  | Snapshots that corrected my position | 5.6% | 2.6% | 4.3% |
+  | Correction size, median / 95th percentile | 4 cm / 0.72 m | 3 cm / 0.70 m | 7 cm / 0.49 m |
+  | Input applied late (ticks per input) | 0.009 | 0.014 | 0.011 |
+  | Download / upload per client | 88 / 3.0 KB/s | 77 / 3.0 KB/s | 90 / 3.0 KB/s |
+  | Server tick (12 fighters) | 0.59 ms | 0.47 ms | 0.63 ms |
+
+  Corrections over 0.5 m are knockback from hits, which the client cannot predict. Respawns and teleports snap and are not counted as corrections. Starved ticks (80 per run) all happen during the countdown, before input flows.
+- **Two real browsers** (e2e, `tests/e2e/online.spec.ts`): create a room, join by code, vote, ready, play. Each sees the other within 1 m after a run. It passes 6 of 6 times with three in parallel.
+- **Seed batches:** 60 Core Heist and 60 King of the Spire seeds with no failures; CI runs 50 of each.
+- **Headless bot matches:** Heist ends on captures in 2 to 5 minutes; King of the Spire runs 9 to 10 minutes (see tuning).
+- **Tests:** 305 unit tests and 13 e2e tests.
 
 ## Phase 6 deliverables
 
@@ -286,6 +320,8 @@ In the browser worker (headless Chromium), a Frenzy map takes about 170 to 650 m
 /src/audio       synth presets, music sequencer, announcer (Phase 3)
 /src/ui          menus, HUD, touch layout editor
 /src/platform    web, steam, xbox-edge, mobile adapters
+/src/net         wire format, client prediction, authoritative server (Phase 7)
+/server          Node entry for the game server (Phase 7)
 /tools           seed-batch CLI, map viewer (Phase 2)
 /tests           unit, generator invariants, smoke tests
 ```
