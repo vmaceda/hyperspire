@@ -18,12 +18,23 @@ const PROJ_KINDS = [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard, P
 const MAX_RINGS = 24;
 const MAX_ROPES = 16;
 
-/** Visor colours for free-for-all contestants (index by fighter id). Teams use red / blue. */
-const FFA_VISORS = [0x22e6ff, 0xff5a3a, 0xffd23a, 0x9aff4a, 0xff4ad8, 0x4a8cff, 0xff9a2a, 0x3affc0, 0xc07aff, 0xffffff, 0xff3a7a, 0x7affea];
-const TEAM_COLORS = [0xff3a3a, 0x3a8aff];
+/**
+ * Accessibility view options (settings: colour-blind palette, high-contrast outline).
+ * Read every frame, so changes show at once.
+ */
+export const viewOptions = {
+  /** Team colours (red side, blue side) and enemy glow by EnemyKind. */
+  team: [0xff3a3a, 0x3a8aff],
+  enemyGlow: [0xffd23a, 0xff8a2a, 0xff3a3a, 0xb06aff, 0x5ae0ff, 0x7dff6a, 0xff3af0],
+  /** Free-for-all visors. */
+  visors: [0x22e6ff, 0xff5a3a, 0xffd23a, 0x9aff4a, 0xff4ad8, 0x4a8cff, 0xff9a2a, 0x3affc0, 0xc07aff, 0xffffff, 0xff3a7a, 0x7affea],
+  outline: false,
+  outlineColor: 0xffee00,
+};
 
 export function fighterColor(f: Fighter): number {
-  return f.team >= 0 ? TEAM_COLORS[f.team]! : FFA_VISORS[f.id % FFA_VISORS.length]!;
+  const o = viewOptions;
+  return f.team >= 0 ? o.team[f.team]! : o.visors[f.id % o.visors.length]!;
 }
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
@@ -53,8 +64,8 @@ function glowGeometry(): THREE.BufferGeometry {
   ])!;
 }
 
-/** Gauntlet enemy glow colours by EnemyKind. */
-const ENEMY_GLOW = [0xffd23a, 0xff8a2a, 0xff3a3a, 0xb06aff, 0x5ae0ff, 0x7dff6a, 0xff3af0];
+/** Gauntlet enemy glow colour by EnemyKind (palette-aware). */
+const enemyGlow = (k: number): number => viewOptions.enemyGlow[k] ?? 0xff3a3a;
 
 const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, seg = 10): THREE.BufferGeometry => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
 
@@ -101,6 +112,8 @@ interface FighterVis {
   shield: THREE.Mesh;
   /** Echo Repeater hologram: a translucent copy standing where the echo was cast. */
   echo: THREE.Mesh;
+  /** High-contrast outline: an inverted hull, back faces only, slightly larger. */
+  outline: THREE.Mesh;
   stepT: number;
 }
 
@@ -156,6 +169,8 @@ export class CombatView {
   readonly root = new THREE.Group();
   private readonly vis: FighterVis[] = [];
   private readonly bodyGeo = bodyGeometry();
+  /** Shared by every outline: back faces of a slightly larger copy, flat bright colour. */
+  private readonly outlineMat = new THREE.MeshBasicMaterial({ color: viewOptions.outlineColor, side: THREE.BackSide, toneMapped: false });
   private readonly glowGeo = glowGeometry();
 
   private readonly tracers: Tracer[] = [];
@@ -294,7 +309,8 @@ export class CombatView {
     v.body.geometry = body;
     v.glow.geometry = glow;
     v.mark.geometry = body;
-    v.bodyMat.emissive.setHex(ENEMY_GLOW[kind] ?? 0xff3a3a);
+    v.outline.geometry = body;
+    v.bodyMat.emissive.setHex(enemyGlow(kind));
     // The Construct's big flat panels would wash out at the small-enemy glow.
     v.bodyMat.emissiveIntensity = kind === 6 ? 0.1 : 0.3;
     v.body.rotation.y = 0;
@@ -302,7 +318,7 @@ export class CombatView {
   }
 
   private makeFighter(f: Fighter): FighterVis {
-    const color = f.enemy >= 0 ? ENEMY_GLOW[f.enemy] ?? 0xff3a3a : fighterColor(f);
+    const color = f.enemy >= 0 ? enemyGlow(f.enemy) : fighterColor(f);
     const root = new THREE.Group();
     const geos = f.enemy >= 0 ? this.enemyGeo(f.enemy) : undefined;
     // Body is a mid-grey lit by the scene plus a faint emissive tint of the contestant's
@@ -321,14 +337,18 @@ export class CombatView {
     const shield = new THREE.Mesh(new THREE.RingGeometry(0.15, 0.75, 20), shieldMat);
     shield.position.set(0, 1.2, -0.75);
     shield.visible = false;
-    root.add(body, glow, mark, shield);
+    const outline = new THREE.Mesh(geos ? geos[0] : this.bodyGeo, this.outlineMat);
+    outline.scale.set(1.12, 1.05, 1.12);
+    outline.position.y = -0.04;
+    outline.visible = false;
+    root.add(body, glow, mark, shield, outline);
     root.visible = false;
     this.root.add(root);
     const echoMat = new THREE.MeshBasicMaterial({ color: WEAPON_INFO[WeaponId.EchoRepeater]!.color, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const echo = new THREE.Mesh(this.bodyGeo, echoMat);
     echo.visible = false;
     this.root.add(echo);
-    return { enemy: f.enemy, root, body, glow, bodyMat, glowMat, mark, shield, echo, stepT: 0 };
+    return { enemy: f.enemy, root, body, glow, bodyMat, glowMat, mark, shield, echo, outline, stepT: 0 };
   }
 
   /** Feed one combat event (call for every event after each sim step). */
@@ -507,6 +527,7 @@ export class CombatView {
   update(alpha: number, time: number, dt: number): void {
     const sys = this.sys;
     let n = 0;
+    this.outlineMat.color.setHex(viewOptions.outlineColor);
     // ---- Fighters ----
     for (let i = 0; i < sys.fighters.length; i++) {
       const f = sys.fighters[i]!;
@@ -516,6 +537,9 @@ export class CombatView {
         continue;
       }
       v.root.visible = true;
+      // Outline everyone who can hurt the viewer (not team-mates).
+      const me = sys.fighters[this.viewer];
+      v.outline.visible = viewOptions.outline && f.cloak <= 0 && !(me && me.team >= 0 && f.team === me.team);
       const p = f.prev;
       const s = f.s;
       v.root.position.set(p.x + (s.x - p.x) * alpha, p.y + (s.y - p.y) * alpha, p.z + (s.z - p.z) * alpha);
@@ -529,7 +553,7 @@ export class CombatView {
           v.root.position.y += Math.sin(time * 5 + i) * 0.08;
           v.body.rotation.y = time * 6;
         }
-        v.glowMat.color.set(f.charge >= 0 && Math.sin(time * 30) > 0 ? 0xffffff : ENEMY_GLOW[v.enemy]!);
+        v.glowMat.color.set(f.charge >= 0 && Math.sin(time * 30) > 0 ? 0xffffff : enemyGlow(v.enemy));
         v.mark.visible = f.markT > 0 && f.markBy === this.viewer;
         continue;
       }

@@ -43,6 +43,16 @@ export class InputCollector {
   touchLookDX = 0; // accumulated CSS pixels since last tick
   touchLookDY = 0;
   touchHeld = 0; // action bitmask from on-screen buttons
+  gyroYaw = 0; // accumulated radians since last tick (already scaled)
+  gyroPitch = 0;
+
+  /**
+   * Actions in toggle mode (accessibility "hold or toggle"): each press flips the action
+   * on or off instead of holding it. Bitmask by action.
+   */
+  toggleMask = 0;
+  private toggled = 0;
+  private prevRaw = 0;
 
   lastDevice: DeviceKind = 'kbm';
 
@@ -200,6 +210,19 @@ export class InputCollector {
     this.touchLookDY += dy;
   }
 
+  /** Gyro aim: radians of turn since the last call (positive yaw = left, pitch = up). */
+  gyroLook(yaw: number, pitch: number): void {
+    this.lastDevice = 'touch';
+    this.gyroYaw += yaw;
+    this.gyroPitch += pitch;
+  }
+
+  /** Drop every toggled action (death, pause, menu). */
+  clearToggles(): void {
+    this.toggled = 0;
+    this.refreshEdges();
+  }
+
   touchButton(action: Action, down: boolean): void {
     this.lastDevice = 'touch';
     if (down) this.touchHeld |= bit(action);
@@ -214,13 +237,20 @@ export class InputCollector {
     this.touchHeld = 0;
     this.touchMoveX = 0;
     this.touchMoveY = 0;
+    this.toggled = 0;
     this.refreshEdges();
   }
 
   // ---- Derived state -----------------------------------------------------------------
 
-  /** Union of actions held across every device right now. */
+  /** Union of actions held across every device right now (toggle-mode actions by their latch). */
   heldActions(): number {
+    const m = this.toggleMask;
+    return (this.rawHeld() & ~m) | (this.toggled & m);
+  }
+
+  /** Physical union of held inputs, before toggle mode. */
+  private rawHeld(): number {
     const b = this.bindings;
     let held = this.touchHeld;
     for (const code of this.keysDown) {
@@ -240,6 +270,10 @@ export class InputCollector {
 
   /** Track edges as they happen so taps between ticks are latched. */
   private refreshEdges(): void {
+    const raw = this.rawHeld();
+    // Toggle mode: a fresh physical press flips the action's latch.
+    this.toggled ^= raw & ~this.prevRaw & this.toggleMask;
+    this.prevRaw = raw;
     const held = this.heldActions();
     this.latchPressed |= held & ~this.prevSourceHeld;
     this.latchReleased |= this.prevSourceHeld & ~held;
@@ -251,8 +285,8 @@ export class InputCollector {
     const t = this.tunables;
     const rpc = mouseRadiansPerCount(t.mouseCmPer360, t.mouseDpi);
     const inv = t.invertY ? -1 : 1;
-    out.yaw = -this.mouseDX * rpc - this.touchLookDX * t.touchLookDegPerPx * DEG;
-    out.pitch = (-this.mouseDY * rpc - this.touchLookDY * t.touchLookDegPerPx * DEG) * inv;
+    out.yaw = -this.mouseDX * rpc - this.touchLookDX * t.touchLookDegPerPx * DEG + this.gyroYaw;
+    out.pitch = (-this.mouseDY * rpc - this.touchLookDY * t.touchLookDegPerPx * DEG + this.gyroPitch) * inv;
     return out;
   }
 
@@ -286,6 +320,7 @@ export class InputCollector {
     let pitch = this.lookTmp.pitch;
     this.mouseDX = this.mouseDY = 0;
     this.touchLookDX = this.touchLookDY = 0;
+    this.gyroYaw = this.gyroPitch = 0;
 
     const r = shapeStick(this.padAxes[2]!, this.padAxes[3]!, t.padInnerDeadzone, t.padOuterDeadzone, t.padCurve, this.tmp);
     const inv = t.invertY ? -1 : 1;
@@ -302,6 +337,8 @@ export class InputCollector {
     this.latchPressed = 0;
     this.latchReleased = 0;
     this.prevHeld = held;
+    // Auto-mantle assist (touch): Jump counts as held for the mantle check, never as a press.
+    if (t.autoMantle && this.lastDevice === 'touch') out.held |= bit(Action.Jump);
 
     // Directional dodge from double-tap or swipe.
     out.dodgeX = 0;

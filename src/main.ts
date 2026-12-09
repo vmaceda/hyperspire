@@ -62,14 +62,56 @@ import { Announcer, FOREMAN_POWERUPS } from './audio/announcer';
 import { navFromData } from './render/mapOverlays';
 import { bit } from './input/actions';
 import { WEAPON_INFO } from './game/combat/config';
+import { openKV } from './platform/storage';
+import { ProfileStore } from './platform/profile';
+import { Achievements } from './platform/achievements';
+import { applySettings, type Settings } from './core/settings';
+import type { QualityTier } from './core/config';
+import { MenuSystem } from './ui/menu/menu';
+import { GameMenus, type MatchSetup } from './ui/menu/screens';
+import { PALETTES } from './ui/palettes';
+import { viewOptions } from './render/combatView';
+import { GyroAim } from './input/devices/gyro';
+import { TouchEditor } from './ui/touchEditor';
+import { defaultTouchLayout } from './input/touchLayout';
+import { DynamicResolution, ThermalMonitor, pickTier, stepDown } from './render/scaler';
+import { enterFullscreen, fullscreenAvailable, initPwa, installAvailable, installHint, promptInstall, setWakeLock, toggleFullscreen } from './platform/pwa';
+import { nativeBridge } from './platform/native';
+import { Progress } from './game/progress';
+import { seedStore } from './ui/seedScreen';
 
 const app = document.getElementById('app')!;
 const platform = detectPlatform();
 const params = new URLSearchParams(location.search);
+/** Boot clock for the Quick Play timing (ms since navigation start). */
+const bootT0 = performance.now();
+
+// ---- Profile (IndexedDB): settings, bindings, stats, seeds, boards, achievements -----
+const profileStore = await ProfileStore.load(await openKV());
+const prof = (): typeof profileStore.profile => profileStore.profile;
+const settings = (): Settings => profileStore.profile.settings;
+if (profileStore.isNew) {
+  // First run: sensible per-device defaults.
+  if (platform.id === 'xbox-edge') prof().settings.tvSafeZone = true;
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) prof().settings.reducedMotion = true;
+  if (platform.id === 'xbox-edge' || platform.id === 'steam-deck') prof().settings.uiScale = 1.1;
+}
+seedStore.recent = () => prof().recentSeeds;
+seedStore.remember = (seed) => {
+  profileStore.rememberSeed(seed);
+  progress.seedsPlayed(prof().stats.seedsPlayed.length);
+};
+const native = nativeBridge();
+const achievements = new Achievements(prof().achievements, () => {
+  profileStore.touch();
+  toastAchievements();
+});
+const progress = new Progress(prof().stats, achievements);
 
 // ---- Rendering ---------------------------------------------------------------------
 const qualityParam = params.get('quality');
-if (qualityParam === 'low' || qualityParam === 'medium' || qualityParam === 'high') config.render.quality = qualityParam;
+const qualityOverride: QualityTier | null = qualityParam === 'low' || qualityParam === 'medium' || qualityParam === 'high' ? qualityParam : null;
+if (qualityOverride) config.render.quality = qualityOverride;
 const renderer = new Renderer(app, config.render);
 renderer.setupEnvironment();
 
@@ -81,7 +123,7 @@ let levelView!: LevelView;
 let themeView: ThemeView | null = null;
 let gauntletView: GauntletView | null = null;
 /** Daily Seed board (local) and whether the current run has been recorded. */
-const leaderboard = new Leaderboard();
+const leaderboard = new Leaderboard(profileStore.boardStorage());
 let runRecorded = false;
 /** Arena assembly intro: seconds played (INTRO_TIME = done). Skippable with any key or click. */
 const INTRO_TIME = 3;
@@ -124,10 +166,13 @@ let choice: MapChoice = {
 };
 
 // ---- Input -------------------------------------------------------------------------
-const collector = new InputCollector(defaultBindings(), config.input);
+const collector = new InputCollector(prof().bindings ?? defaultBindings(), config.input);
 const kbm = new KeyboardMouseDevice(collector, renderer.canvas);
 const pad = new GamepadDevice(collector);
 const touch = new TouchDevice(collector, renderer.canvas, app);
+if (prof().touchLayout) touch.setLayout(prof().touchLayout!);
+const gyro = new GyroAim(collector);
+const touchCapable = platform.touchFirst || navigator.maxTouchPoints > 0;
 
 // ---- Replays -----------------------------------------------------------------------
 const recorder = new ReplayRecorder();
@@ -259,6 +304,283 @@ const seedScreen = new SeedScreen(app, () => choice, (c) => {
   void loadMap(c);
 });
 
+// ---- Settings -> live tunables, CSS and views ---------------------------------------
+/** Lowest tier the thermal monitor has stepped down to this session (null = none). */
+let thermalTier: QualityTier | null = null;
+const TIER_RANK: Record<QualityTier, number> = { low: 0, medium: 1, high: 2 };
+
+function resolveQuality(): QualityTier {
+  if (qualityOverride) return qualityOverride;
+  const s = settings();
+  let q: QualityTier = s.quality !== 'auto' ? s.quality : (prof().benchmark?.tier ?? (platform.id === 'mobile' ? 'medium' : 'high'));
+  if (s.quality === 'auto' && thermalTier && TIER_RANK[thermalTier] < TIER_RANK[q]) q = thermalTier;
+  return q;
+}
+
+function updateUiScale(): void {
+  // One UI from phone to TV: scale with the viewport, times the player's UI scale.
+  const k = Math.min(innerWidth / 1280, innerHeight / 720);
+  const ui = Math.min(2.4, Math.max(0.72, k)) * settings().uiScale;
+  document.documentElement.style.setProperty('--ui', ui.toFixed(3));
+}
+window.addEventListener('resize', updateUiScale);
+
+function applyAll(): void {
+  const s = settings();
+  applySettings(s, { input: config.input, render: config.render, drop: combatTunables.drop, audio: audioTunables }, resolveQuality());
+  // Hold or toggle: crouch, alt fire, scoreboard.
+  collector.toggleMask = (s.crouchMode === 'toggle' ? bit(Action.Crouch) : 0) | (s.altFireMode === 'toggle' ? bit(Action.AltFire) : 0) | (s.scoresMode === 'toggle' ? bit(Action.Scores) : 0);
+  const root = document.documentElement;
+  root.classList.toggle('tv-safe', s.tvSafeZone);
+  root.style.setProperty('--sub', String(s.subtitleSize));
+  const pal = PALETTES[s.colorBlind];
+  for (const [k, v] of Object.entries(pal.css)) root.style.setProperty(k, v);
+  viewOptions.team = pal.team;
+  viewOptions.enemyGlow = pal.enemyGlow;
+  viewOptions.visors = pal.visors;
+  viewOptions.outline = s.highContrastOutline;
+  viewOptions.outlineColor = pal.outline;
+  combatHud.crosshair = s.crosshair;
+  combatHud.root.classList.toggle('no-subs', !s.subtitles);
+  touch.haptics = s.haptics;
+  gyro.speed = s.gyroSpeed;
+  dynRes.enabled = s.dynamicResolution && !qualityOverride;
+  if (!s.gyroAim) gyro.disable();
+  updateUiScale();
+  panel?.gui.controllersRecursive().forEach((c) => c.updateDisplay());
+}
+
+function settingChanged(key: string): void {
+  if (key === 'gyroAim' && settings().gyroAim) {
+    // Called inside the tap that flipped the toggle: iOS permission needs that gesture.
+    void gyro.enable().then((ok) => {
+      if (!ok) {
+        settings().gyroAim = false;
+        toast('Gyro aim', gyro.status === 'denied' ? 'Motion access was refused.' : 'This device has no gyroscope.');
+        menus.refreshValues();
+      }
+    });
+  }
+  if (key === 'quality') thermalTier = null;
+  applyAll();
+  if (key.startsWith('crosshair')) gameMenus.refreshPreview();
+  profileStore.touch();
+}
+
+function bindingsChanged(): void {
+  const b = collector.getBindings();
+  collector.setBindings(b); // recompile the lookup tables
+  prof().bindings = b;
+  profileStore.touch();
+}
+
+// ---- Toasts ------------------------------------------------------------------------
+const toasts = document.createElement('div');
+toasts.className = 'toasts';
+document.body.appendChild(toasts);
+function toast(title: string, text: string): void {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.innerHTML = '<small></small><span></span>';
+  t.querySelector('small')!.textContent = title;
+  t.querySelector('span')!.textContent = text;
+  toasts.appendChild(t);
+  setTimeout(() => t.remove(), 4200);
+}
+function toastAchievements(): void {
+  while (achievements.fresh.length) {
+    const a = achievements.fresh.shift()!;
+    toast('ACHIEVEMENT', `${a.name}: ${a.desc}`);
+    audio.play('powerup', 0.6);
+  }
+}
+
+// ---- Menus -------------------------------------------------------------------------
+const menus = new MenuSystem(document.body, {
+  settings,
+  settingChanged,
+  showSetting: () => true,
+  device: () => collector.lastDevice,
+  sound: (k) => audio.play(k === 'accept' ? 'switch' : k === 'back' ? 'dry' : 'lock', 0.35, k === 'move' ? 1.6 : 1),
+});
+const touchEditor = new TouchEditor(document.body);
+/** Seed of an arena generated behind the main menu and not yet played (Quick Play takes it). */
+let quickReady: string | null = null;
+/** Seconds from boot to the first live match (Quick Play budget: under 10 s). */
+let firstLiveAt = -1;
+let suppressUnlockPause = false;
+
+const paused = (): boolean => menus.open || touchEditor.open;
+
+function setupFromChoice(): MatchSetup {
+  return { seed: choice.seed, mode: choice.mode, theme: choice.theme, bots: botTunables.count, tier: botTunables.tier };
+}
+
+/** Leave every menu and play (called from a menu action: a user gesture). */
+function playNow(): void {
+  menus.close();
+  if (platform.touchFirst || collector.lastDevice === 'touch') void enterFullscreen(true);
+}
+
+function quickPlay(): void {
+  if (quickReady && currentMap?.seed === quickReady) {
+    quickReady = null;
+    playNow();
+    return;
+  }
+  quickReady = null;
+  botTunables.count = -1;
+  void loadMap({ seed: randomSeed(), mode: 'frenzy' });
+  playNow();
+}
+
+function startMatch(m: MatchSetup): void {
+  quickReady = null;
+  botTunables.count = m.bots;
+  botTunables.tier = m.tier;
+  void loadMap({ seed: m.seed, mode: m.mode, theme: m.theme });
+  playNow();
+}
+
+function openPause(): void {
+  if (menus.open || touchEditor.open || !mapReady) return;
+  suppressUnlockPause = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+  menus.show(gameMenus.pause());
+}
+
+function openMain(): void {
+  suppressUnlockPause = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+  menus.show(gameMenus.main());
+}
+
+menus.onClose = () => {
+  // Resume: forget anything pressed in the menu and restart the fixed-step clock.
+  collector.releaseAll();
+  collector.sampleTick(0, scratch);
+  loop.reset();
+  suppressUnlockPause = false;
+  if (collector.lastDevice === 'kbm' && !platform.touchFirst && sim?.combat) void kbm.requestLock();
+};
+
+async function shareSeed(): Promise<string> {
+  const url = new URL(mapUrl(choice), location.href).toString();
+  const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
+  try {
+    if (nav.share && platform.touchFirst) {
+      await nav.share({ title: 'HYPERSPIRE', text: `Play ${choice.seed} (${choice.mode})`, url });
+      return 'Shared.';
+    }
+    await navigator.clipboard.writeText(url);
+    return 'Link copied.';
+  } catch {
+    return url;
+  }
+}
+
+const gameMenus = new GameMenus(menus, {
+  profile: profileStore,
+  device: () => collector.lastDevice,
+  touchCapable,
+  platformLabel: BUDGETS[platform.id].label,
+  getBindings: () => collector.getBindings(),
+  bindingsChanged,
+  settingChanged,
+  quickPlay,
+  start: startMatch,
+  current: setupFromChoice,
+  resume: () => menus.close(),
+  restart: () => {
+    menus.close();
+    rematch();
+  },
+  quitToMenu: openMain,
+  share: shareSeed,
+  editTouchLayout: () => {
+    menus.root.style.display = 'none';
+    touch.setVisible(true);
+    touchEditor.edit(prof().touchLayout ?? defaultTouchLayout(), (l) => {
+      menus.root.style.display = '';
+      if (l) {
+        prof().touchLayout = l;
+        touch.setLayout(l);
+        profileStore.touch();
+      }
+    });
+  },
+  rerunBenchmark: () => {
+    prof().benchmark = null;
+    startBenchmark();
+    menus.refreshValues();
+  },
+  videoStatus: () => `${config.render.quality.toUpperCase()} · ${Math.round(config.render.renderScale * 100)}% res${bench ? ' · benchmarking…' : ''}`,
+  install: { available: installAvailable, prompt: () => void promptInstall(), hint: installHint },
+  fullscreen: {
+    available: () => (native ? true : fullscreenAvailable()),
+    toggle: () => (native ? native.setFullscreen(!document.fullscreenElement) : void toggleFullscreen()),
+  },
+  storageKind: () => (profileStore.backend === 'indexeddb' ? 'IndexedDB' : profileStore.backend === 'localstorage' ? 'localStorage' : 'memory only (private browsing?)'),
+});
+initPwa(() => {
+  if (menus.top?.id === 'main') menus.refresh();
+});
+
+// Touch: a pause button (no Esc or Menu key on a phone).
+const pauseBtn = document.createElement('button');
+pauseBtn.className = 'pause-btn';
+pauseBtn.setAttribute('aria-label', 'Pause');
+pauseBtn.textContent = 'II';
+pauseBtn.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  e.stopPropagation();
+  openPause();
+});
+touch.element.after(pauseBtn);
+
+document.addEventListener('pointerlockchange', () => {
+  // Esc while the mouse is captured releases it without a keydown: treat that as pause.
+  if (!document.pointerLockElement && !suppressUnlockPause && sim?.combat && mapReady && !menus.open) openPause();
+  if (document.pointerLockElement) suppressUnlockPause = false;
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && sim?.combat && !menus.open) openPause();
+  if (document.hidden) void profileStore.flush();
+});
+
+// ---- Dynamic resolution, thermal step-down, first-run benchmark ----------------------
+const budget = BUDGETS[platform.id];
+const dynRes = new DynamicResolution(platform.id === 'mobile' ? 0.6 : 0.75, 1000 / budget.targetFps);
+const thermal = new ThermalMonitor();
+/** Display refresh interval, learned from the first frames (rAF is vsync-paced). */
+const refreshSamples: number[] = [];
+let bench: { frames: number[]; warm: number; prev: QualityTier } | null = null;
+
+function startBenchmark(): void {
+  if (bench || qualityOverride) return;
+  bench = { frames: [], warm: 20, prev: config.render.quality };
+  config.render.quality = 'high';
+  config.render.renderScale = 1;
+}
+
+function benchFrame(ms: number): void {
+  const b = bench!;
+  if (b.warm > 0) {
+    b.warm--;
+    return;
+  }
+  b.frames.push(ms);
+  if (b.frames.length < 60) return;
+  const sorted = [...b.frames].sort((x, y) => x - y);
+  const med = sorted[sorted.length >> 1]!;
+  const tier = pickTier(med, 1000 / budget.targetFps);
+  prof().benchmark = { tier, ms: Math.round(med * 100) / 100, at: Date.now() };
+  profileStore.touch();
+  bench = null;
+  applyAll();
+  menus.refreshValues();
+}
+
 function exportJson(): void {
   if (!currentMap) return;
   const blob = new Blob([JSON.stringify(currentMap)], { type: 'application/json' });
@@ -334,6 +656,10 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     renderer.scene.add(gauntletView.root);
   }
   runRecorded = false;
+  matchCounted = false;
+  lastSpectacle = -1;
+  progress.beginMatch();
+  thermal.relearn();
   gauntletHud.setVisible(!!sim.gauntlet);
   gauntletHud.hideEnd();
   combatHud.root.classList.toggle('gauntlet', !!sim.gauntlet);
@@ -384,6 +710,8 @@ function processEvents(): void {
   for (let i = 0; i < c.eventCount; i++) {
     const e = c.events[i]!;
     combatStats.events++;
+    progress.onEvent(e, me, c.time);
+    feel(e, me);
     combatView?.onEvent(e);
     gauntletView?.onEvent(e);
     combatHud.onEvent(e, c, me);
@@ -433,6 +761,33 @@ function processEvents(): void {
           if (e.value === ItemCode.Powerup) announcer.say(FOREMAN_POWERUPS[e.flags] ?? '');
         }
         break;
+    }
+  }
+}
+
+/** Controller rumble and phone haptics for the local player's big moments. */
+function feel(e: CombatEvent, me: number): void {
+  const s = settings();
+  const dev = collector.lastDevice;
+  const padOn = dev === 'gamepad' && s.rumble > 0;
+  const buzz = dev === 'touch' && s.haptics && typeof navigator.vibrate === 'function';
+  if (!padOn && !buzz) return;
+  const r = s.rumble;
+  if (e.type === E.Shot && e.a === me) {
+    const heavy = e.weapon === WeaponId.Doorbreaker || e.weapon === WeaponId.PrismRail || e.weapon === WeaponId.DropCannon || e.weapon === WeaponId.ChronoMortar;
+    if (heavy && padOn) pad.rumble(0.5 * r, 0.3 * r, 70);
+    else if (padOn) pad.rumble(0, 0.15 * r, 30);
+  } else if (e.type === E.Hit && e.b === me && e.a !== me && e.value > 0.5) {
+    const k = Math.min(1, e.value / 50);
+    if (padOn) pad.rumble(0.7 * k * r, 0.4 * k * r, 110);
+    if (buzz) navigator.vibrate(Math.round(10 + 25 * k));
+  } else if (e.type === E.Frag) {
+    if (e.b === me) {
+      if (padOn) pad.rumble(r, r, 320);
+      if (buzz) navigator.vibrate([40, 40, 80]);
+    } else if (e.a === me) {
+      if (padOn) pad.rumble(0.2 * r, 0.6 * r, 90);
+      if (buzz) navigator.vibrate(15);
     }
   }
 }
@@ -647,6 +1002,45 @@ function rematch(): void {
   if (lastApply) applyLevel(...lastApply);
 }
 
+let matchCounted = false;
+let lastSpectacle = -1;
+let presenceT = 0;
+
+/** Stats, achievements and Steam rich presence from the match state, once per frame. */
+function trackMatch(dt: number): void {
+  const ms = sim.matchState;
+  const c = sim.combat;
+  if (ms && c && !sim.gauntlet) {
+    if (ms.spectacle >= 0 && lastSpectacle < 0 && ms.live) progress.spectacle();
+    lastSpectacle = ms.spectacle;
+    if (ms.phase === MatchPhase.Over && !matchCounted) {
+      matchCounted = true;
+      const order = ms.standings(c);
+      const me = c.fighters[0]!;
+      const won = ms.team ? me.team === ms.winner : order[0] === 0;
+      progress.matchOver(won, ms.time, sim.mutators ? popcount(sim.mutators.mask) : 0);
+      profileStore.touch();
+    }
+  }
+  if (progress.dirty) {
+    progress.dirty = false;
+    profileStore.touch();
+  }
+  presenceT -= dt;
+  if (native && presenceT <= 0) {
+    presenceT = 5;
+    const m = currentMap;
+    const what = menus.top?.id === 'main' ? 'In the menus' : sim.gauntlet ? `Gauntlet Run · room ${sim.gauntlet.current + 1}/${sim.gauntlet.segmentCount}` : m ? `${m.blueprint.mode.toUpperCase()} · ${m.seed}` : 'Movement Lab';
+    native.setPresence('status', what);
+  }
+}
+
+function popcount(n: number): number {
+  let k = 0;
+  for (; n; n &= n - 1) k++;
+  return k;
+}
+
 let loadSeq = 0;
 async function loadMap(c: MapChoice, push = true): Promise<void> {
   const seq = ++loadSeq;
@@ -682,7 +1076,12 @@ function loadLab(): void {
 
 window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
+  if (menus.open || touchEditor.open) return;
   skipIntro();
+  if (e.code === 'Escape' && !seedScreen.open && !e.repeat) {
+    openPause();
+    return;
+  }
   if (e.code === 'F3') {
     e.preventDefault();
     perf.toggle();
@@ -756,8 +1155,19 @@ function movementState(): string {
   return 'GROUND';
 }
 
+let prevPadButtons = 0;
 const driver = new FrameDriver((frameDt, now) => {
   pad.poll();
+  // Menus: D-pad / stick navigation; Menu (Start) pauses during play.
+  const pb = collector.padButtons;
+  const menuEdge = pb & ~prevPadButtons & (1 << PadButton.Menu);
+  prevPadButtons = pb;
+  if (menus.open) menus.update(frameDt, pb, collector.padAxes[0]!, collector.padAxes[1]!);
+  else if (menuEdge && !touchEditor.open) openPause();
+  const isPaused = paused();
+  gyro.paused = isPaused;
+  setWakeLock(!isPaused && !!sim.matchState?.live && !document.hidden);
+  if (firstLiveAt < 0 && !isPaused && sim.matchState?.live) firstLiveAt = (performance.now() - bootT0) / 1000;
 
   // Hold View for 2 s toggles the performance overlay (controller-only players).
   if (collector.padButtons & (1 << PadButton.View)) {
@@ -774,7 +1184,10 @@ const driver = new FrameDriver((frameDt, now) => {
   driver.renderCapFps = config.render.renderCapFps;
   // Hitstop: hold the simulation for a few frames (render keeps going).
   let r: { steps: number; alpha: number };
-  if (hitstopT > 0) {
+  if (isPaused) {
+    // Offline play pauses the whole simulation behind menus (render keeps going).
+    r = { steps: 0, alpha: lastAlpha };
+  } else if (hitstopT > 0) {
     hitstopT -= frameDt;
     r = { steps: 0, alpha: lastAlpha };
   } else r = loop.advance(frameDt, simStep);
@@ -893,6 +1306,7 @@ const driver = new FrameDriver((frameDt, now) => {
       runRecorded = true;
       const rec = { seed: currentMap?.seed ?? sim.level.name, score: run.score, time: run.time, par: run.par, kills: run.kills, deaths: run.deaths, at: Date.now(), name: 'YOU' };
       const place = run.assisted ? -1 : leaderboard.submit(rec);
+      progress.gauntletOver(true, run.assisted, run.time, run.par, place, rec.seed === dailySeed());
       gauntletHud.showEnd(rec, leaderboard.list(rec.seed), place, true);
     }
   }
@@ -916,7 +1330,37 @@ const driver = new FrameDriver((frameDt, now) => {
   audio.listener(pose.x, pose.y, pose.z, pose.yaw, pose.pitch);
   updateLoops();
   announcer.update(now / 1000);
-  renderer.render(pose);
+  // Performance scaling: benchmark (first run), dynamic resolution, thermal step-down.
+  const fms = frameDt * 1000;
+  if (refreshSamples.length < 90) {
+    refreshSamples.push(fms);
+    if (refreshSamples.length === 90) {
+      // Snap the median frame interval to a common refresh rate (else assume 60 Hz).
+      const med = [...refreshSamples].sort((x, y) => x - y)[45]!;
+      const hz = [60, 75, 90, 120, 144, 165, 240].find((h) => Math.abs(1000 / h - med) / (1000 / h) < 0.08) ?? 60;
+      const cap = config.render.renderCapFps;
+      dynRes.targetMs = Math.max(1000 / budget.targetFps, 1000 / hz, cap ? 1000 / cap : 0);
+    }
+  }
+  if (bench) {
+    const t0 = performance.now();
+    renderer.render(pose);
+    renderer.sync();
+    benchFrame(performance.now() - t0);
+  } else {
+    if (!qualityOverride && !isPaused) config.render.renderScale = dynRes.update(fms);
+    if (platform.id === 'mobile' && settings().quality === 'auto' && !isPaused && thermal.update(fms, dynRes.atFloor || !dynRes.enabled)) {
+      const from = config.render.quality;
+      const to = stepDown(from);
+      if (to !== from) {
+        thermalTier = to;
+        applyAll();
+        toast('DEVICE IS HOT', `Quality lowered to ${to.toUpperCase()} to keep the frame rate.`);
+      }
+    }
+    renderer.render(pose);
+  }
+  trackMatch(frameDt);
 
   const ms = sim.matchState;
   if (c && meF) {
@@ -932,7 +1376,7 @@ const driver = new FrameDriver((frameDt, now) => {
   const device = collector.lastDevice;
   if (device === 'touch') touch.setVisible(true);
   hud.updateDevice(device, collector.getBindings());
-  hud.setPrompt(device === 'kbm' && !kbm.locked && !platform.touchFirst && sim.matchState?.phase !== MatchPhase.Over);
+  hud.setPrompt(device === 'kbm' && !kbm.locked && !platform.touchFirst && !isPaused && sim.matchState?.phase !== MatchPhase.Over);
   hud.update({
     speed: hSpeed,
     state: movementState(),
@@ -967,11 +1411,40 @@ const driver = new FrameDriver((frameDt, now) => {
   );
 });
 
+// ---- Boot ---------------------------------------------------------------------------
+// Steam build: restore the Steam Cloud profile when it is newer than the local one, and
+// mirror achievements and later saves to Steam.
+if (native) {
+  try {
+    const raw = await native.cloudRead('profile.json');
+    if (raw) {
+      const { sanitizeProfile } = await import('./platform/profile');
+      const cloud = sanitizeProfile(JSON.parse(raw));
+      if (cloud.updated > prof().updated) await profileStore.replace(cloud);
+    }
+  } catch {
+    /* no cloud file yet */
+  }
+  achievements.syncTo({ unlock: (id) => void native.unlockAchievement(id) });
+  profileStore.onSaved = (p) => void native.cloudWrite('profile.json', JSON.stringify(p));
+}
+applyAll();
+if (settings().gyroAim) void gyro.enable(); // Android grants without a prompt; iOS waits for the toggle
+
+// Share links (?seed=, ?map=) and ?play drop straight into the match; a bare launch shows
+// the main menu over an arena generated in the background, so Quick Play is instant.
+const direct = params.has('seed') || params.has('map') || params.has('play');
+if (!direct) choice = { seed: randomSeed(), mode: 'frenzy' };
 if (params.get('map') === 'lab') loadLab();
-else await loadMap(choice);
+else await loadMap(choice, direct);
 loading.style.display = mapReady && currentMap ? 'none' : loading.style.display;
+if (!direct) {
+  quickReady = (currentMap as GeneratedMap | null)?.seed ?? null;
+  openMain();
+}
 driver.start();
 if (params.has('perf')) perf.toggle(true);
+if (!prof().benchmark && settings().quality === 'auto') startBenchmark();
 
 // Debug/test hook: live state for the smoke test and console poking.
 Object.assign(window, {
@@ -993,6 +1466,36 @@ Object.assign(window, {
     },
     platform,
     config,
+    menu: {
+      get open() {
+        return menus.open;
+      },
+      get screen() {
+        return menus.top?.id ?? null;
+      },
+      command: (c: Parameters<MenuSystem['command']>[0]) => menus.command(c),
+    },
+    get paused() {
+      return paused();
+    },
+    get firstLiveAt() {
+      return firstLiveAt;
+    },
+    get bootMs() {
+      return performance.now() - bootT0;
+    },
+    profile: () => prof(),
+    flushProfile: () => profileStore.flush(),
+    get storage() {
+      return profileStore.backend;
+    },
+    settings,
+    applySettings: () => applyAll(),
+    quickPlay,
+    get scaler() {
+      return { scale: dynRes.scale, avgMs: dynRes.avgMs, targetMs: dynRes.targetMs, quality: config.render.quality, benchmarking: !!bench, thermal: { baseline: thermal.baselineMs, recent: thermal.recentMs, steps: thermal.steps } };
+    },
+    achievements,
     tunables: movementTunables,
     respawn: () => respawn(),
     get sim() {

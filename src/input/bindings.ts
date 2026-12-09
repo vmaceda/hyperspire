@@ -74,10 +74,26 @@ export function defaultBindings(): Bindings {
 /** Rebind a keyboard key. Removes any other key bound to the same action first. */
 export function rebindKey(b: Bindings, action: Action, code: string): void {
   for (const k of Object.keys(b.keys)) if (b.keys[k] === action) delete b.keys[k];
+  for (const k of Object.keys(b.mouseButtons)) if (b.mouseButtons[Number(k)] === action) delete b.mouseButtons[Number(k)];
+  for (const d of Object.keys(b.moveKeys) as (keyof Bindings['moveKeys'])[]) b.moveKeys[d] = b.moveKeys[d].filter((c) => c !== code);
   b.keys[code] = action;
 }
 
 export function rebindPad(b: Bindings, action: Action, button: number): void {
   for (const k of Object.keys(b.padButtons)) if (b.padButtons[Number(k)] === action) delete b.padButtons[Number(k)];
   b.padButtons[button] = action;
+}
+
+/** Rebind a mouse button (and drop any key or other mouse button on the same action). */
+export function rebindMouse(b: Bindings, action: Action, button: number): void {
+  for (const k of Object.keys(b.keys)) if (b.keys[k] === action) delete b.keys[k];
+  for (const k of Object.keys(b.mouseButtons)) if (b.mouseButtons[Number(k)] === action) delete b.mouseButtons[Number(k)];
+  b.mouseButtons[button] = action;
+}
+
+/** Rebind a movement direction to one key (a key used for an action is freed). */
+export function rebindMove(b: Bindings, dir: keyof Bindings['moveKeys'], code: string): void {
+  delete b.keys[code];
+  for (const d of Object.keys(b.moveKeys) as (keyof Bindings['moveKeys'])[]) b.moveKeys[d] = b.moveKeys[d].filter((c) => c !== code);
+  b.moveKeys[dir] = [code];
 }

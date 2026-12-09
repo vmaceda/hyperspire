@@ -76,7 +76,7 @@ describe('InputCollector', () => {
     c.sampleTick(DT, f);
     expect(f.lookYaw).toBeCloseTo(-Math.PI * 2, 6);
     c.sampleTick(DT, f);
-    expect(f.lookYaw).toBe(-0); // consumed
+    expect(Math.abs(f.lookYaw)).toBe(0); // consumed
     expect(mouseRadiansPerCount(30, 800)).toBeGreaterThan(0);
   });
 

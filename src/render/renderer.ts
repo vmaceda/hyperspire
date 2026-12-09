@@ -118,6 +118,16 @@ export class Renderer {
     this.stats.textures = info.memory.textures;
   }
 
+  private readonly px = new Uint8Array(4);
+  /**
+   * Block until the GPU has finished the frame (a 1-pixel read-back). Only the
+   * first-run benchmark uses this, to time real render cost instead of vsync waits.
+   */
+  sync(): void {
+    const ctx = this.gl.getContext();
+    ctx.readPixels(0, 0, 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, this.px);
+  }
+
   /** Sky colour, fog and lights shared by every map. */
   setupEnvironment(): void {
     this.scene.background = new THREE.Color(0x05060c);

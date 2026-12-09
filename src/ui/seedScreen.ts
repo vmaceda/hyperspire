@@ -25,7 +25,21 @@ export function mapUrl(c: MapChoice): string {
   return `${location.pathname}?${p.toString()}`;
 }
 
+/** Where recent seeds live: the profile once it has loaded (main swaps these in). */
+export const seedStore = {
+  recent: (): string[] => legacyRecent(),
+  remember: (seed: string): void => legacyRemember(seed),
+};
+
 export function recentSeeds(): string[] {
+  return seedStore.recent();
+}
+
+export function rememberSeed(seed: string): void {
+  seedStore.remember(seed);
+}
+
+function legacyRecent(): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]') as unknown;
     return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string').slice(0, 8) : [];
@@ -34,7 +48,7 @@ export function recentSeeds(): string[] {
   }
 }
 
-export function rememberSeed(seed: string): void {
+function legacyRemember(seed: string): void {
   try {
     localStorage.setItem(RECENT_KEY, JSON.stringify([seed, ...recentSeeds().filter((s) => s !== seed)].slice(0, 8)));
   } catch {

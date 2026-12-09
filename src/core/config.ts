@@ -37,6 +37,8 @@ export interface InputTunables {
   /** Swipe must cover this many CSS px within touchSwipeMaxMs. */
   touchSwipeMinPx: number;
   touchSwipeMaxMs: number;
+  /** Touch: Jump counts as held while airborne so ledges mantle without holding it. */
+  autoMantle: boolean;
 }
 
 export interface FlyerTunables {
@@ -92,6 +94,7 @@ export const config = {
     touchSwipeDodge: true,
     touchSwipeMinPx: 60,
     touchSwipeMaxMs: 180,
+    autoMantle: true,
   } as InputTunables,
   flyer: {
     maxSpeed: 12,

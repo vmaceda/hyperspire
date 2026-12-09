@@ -16,6 +16,8 @@ import { AreaKind, CombatEventType as E, EventFlag, type CombatEvent, type Fight
 import type { Callout } from '../audio/announcer';
 import { fighterColor } from '../render/combatView';
 import { MatchPhase, SPECTACLE_NAMES, type Match } from '../game/match';
+import type { CrosshairSettings } from '../core/settings';
+import { crosshairKey, drawCrosshair } from './crosshair';
 
 /** What the HUD may show about a contestant beyond the combat state (bots only). */
 export interface SeatInfo {
@@ -55,6 +57,8 @@ export class CombatHud {
   seat: (id: number) => SeatInfo | null = () => null;
   private fightT = 0;
   private lastPhase = -1;
+  /** Crosshair editor settings; style 'weapon' keeps the per-weapon reticles. */
+  crosshair: CrosshairSettings | null = null;
 
   constructor(
     parent: HTMLElement,
@@ -221,8 +225,14 @@ export class CombatHud {
     this.set('slots', slots, () => (this.el.slots!.innerHTML = slots));
 
     // ---- Crosshair, charge, hit marker ----
-    const style = info?.crosshair ?? 'dot';
-    this.set('cross', style, () => (this.el.reticle!.dataset.style = style));
+    const xh = this.crosshair;
+    const custom = xh && xh.style !== 'weapon';
+    const style = custom ? 'custom' : (info?.crosshair ?? 'dot');
+    this.set('cross', custom ? crosshairKey(xh) : style, () => {
+      this.el.reticle!.dataset.style = style;
+      if (custom) drawCrosshair(this.el.reticle!, xh);
+      else this.el.reticle!.innerHTML = '';
+    });
     const chargeT = w === WeaponId.PrismRail ? t.rail.chargeTime : w === WeaponId.DropCannon ? t.drop.chargeBeats * sys.beatLen : w === WeaponId.SwarmHive ? 1e9 : t.gauntlet.chargeTime;
     const charge = me.charge >= 0 ? Math.min(1, me.charge / chargeT) : 0;
     const cs = charge.toFixed(2);
