@@ -17,17 +17,21 @@
     "test:watch": "vitest",
     "e2e": "playwright test --trace off",
     "seeds": "tsx tools/seed-batch.ts",
-    "bench:bots": "tsx tools/bot-bench.ts"
+    "bench:bots": "tsx tools/bot-bench.ts",
+    "server": "tsx server/main.ts",
+    "net:harness": "tsx tools/dev/netHarness.ts"
   },
   "dependencies": {
     "lil-gui": "^0.21.0",
     "three": "^0.187.0",
-    "three-mesh-bvh": "^0.10.0"
+    "three-mesh-bvh": "^0.10.0",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",
     "@types/node": "^26.6.11",
     "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",

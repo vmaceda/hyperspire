@@ -17,5 +17,5 @@
     "useDefineForClassFields": true,
     "resolveJsonModule": true
   },
-  "include": ["src", "tests", "tools", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]
+  "include": ["src", "server", "tests", "tools", "vite.config.ts", "vitest.config.ts", "playwright.config.ts"]
 }
