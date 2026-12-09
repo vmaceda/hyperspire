@@ -352,3 +352,31 @@ html, body {
   .ch-slots div { width: 40px; height: 40px; }
   .ch-banner { font-size: 30px; }
 }
+
+/* ---- Gauntlet Run ---- */
+.chud.gauntlet .ch-match, .chud.gauntlet .ch-score, .chud.gauntlet .ch-board, .chud.gauntlet .ch-results { display: none !important; }
+.gh { position: absolute; inset: 0; pointer-events: none; font-family: inherit; color: #e8ecff; z-index: 6; }
+.gh-top { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 18px; align-items: baseline; font-weight: 800; letter-spacing: .14em; text-shadow: 0 0 6px #000; }
+.gh-room { font-size: 12px; color: #8a93b8; }
+.gh-clock { font-size: 18px; color: #7dff6a; font-variant-numeric: tabular-nums; }
+.gh-clock.behind { color: #ff5a5a; }
+.gh-score { font-size: 18px; color: #fff27a; font-variant-numeric: tabular-nums; }
+.gh-style { position: absolute; top: 40px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; font-size: 10px; font-weight: 800; letter-spacing: .2em; color: #7df9ff; }
+.gh-style .bar { width: 180px; height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
+.gh-style .bar div { height: 100%; background: linear-gradient(90deg, #7df9ff, #ff3af0); transition: width .2s; }
+.gh-style.hot { color: #ff3af0; text-shadow: 0 0 8px #ff3af0; }
+.gh-boss { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, 70vw); text-align: center; font-size: 11px; font-weight: 800; letter-spacing: .3em; color: #ff3af0; text-shadow: 0 0 8px #000; }
+.gh-boss .bar { margin-top: 4px; height: 10px; background: rgba(255,255,255,.12); border: 1px solid rgba(255,58,240,.6); }
+.gh-boss .bar div { height: 100%; background: linear-gradient(90deg, #ff3af0, #ffd23a); transition: width .15s; }
+.gh-end { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center; background: rgba(5,6,12,.82); }
+.gh-end.show { display: flex; }
+.gh-end h1 { margin: 0; font-size: 40px; letter-spacing: .2em; color: #fff27a; text-shadow: 0 0 18px #ff3af0; }
+.gh-end h2 { margin: 8px 0 2px; font-size: 16px; letter-spacing: .1em; }
+.gh-end h3 { margin: 4px 0 14px; font-size: 12px; letter-spacing: .2em; color: #7df9ff; }
+.gh-end .ok { color: #7dff6a; } .gh-end .bad { color: #ff5a5a; }
+.gh-end table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 360px; }
+.gh-end th { color: #8a93b8; font-size: 10px; letter-spacing: .15em; text-align: left; padding: 4px 10px; }
+.gh-end td { padding: 4px 10px; border-top: 1px solid rgba(255,255,255,.08); }
+.gh-end tr.me td { color: #fff27a; background: rgba(255,242,122,.08); }
+.gh-end .hint { margin-top: 16px; font-size: 11px; letter-spacing: .2em; color: #8a93b8; }
+@media (max-width: 700px) { .gh-top { gap: 10px; } .gh-clock, .gh-score { font-size: 14px; } .gh-style .bar { width: 110px; } }

@@ -167,6 +167,8 @@ export class GauntletRun {
   kills = 0;
   deaths = 0;
   done = false;
+  /** Set when the debug skip was used: the run is not recorded on the leaderboard. */
+  assisted = false;
   /** Boss fighter (null until the finale). */
   boss: Fighter | null = null;
   bossPhase = 0;
@@ -267,7 +269,7 @@ export class GauntletRun {
           if (!adjX && !adjZ) continue;
           const y = end.level * STOREY;
           const low = end.ramp ? y - STOREY - 0.2 : y - 0.2;
-          const m: Mover = { active: true, min: [end.i * CELL, low, end.k * CELL], max: [(end.i + 1) * CELL, y + STOREY - 0.3, (end.k + 1) * CELL] };
+          const m: Mover = { active: true, gate: true, min: [end.i * CELL, low, end.k * CELL], max: [(end.i + 1) * CELL, y + STOREY - 0.3, (end.k + 1) * CELL] };
           this.world.movers.push(m);
           sg.seals.push(m);
         }
@@ -543,7 +545,7 @@ export class GauntletRun {
   }
 
   /** Par time at the start of segment j (the pace the director compares against). */
-  private parAt(j: number): number {
+  parAt(j: number): number {
     let p = 0;
     for (let k = 0; k < j && k < this.segments.length; k++) {
       const s = this.segments[k]!;
@@ -897,6 +899,7 @@ export class GauntletRun {
 
   /** Debug: clear the current segment now (skip ahead). */
   skipSegment(): void {
+    this.assisted = true;
     const seg = this.segments[this.current]!;
     for (const f of this.enemies) if (f.alive && f !== this.boss) {
       f.alive = false;
@@ -904,10 +907,25 @@ export class GauntletRun {
     }
     if (this.boss && this.boss.alive) {
       this.sys.damage(this.boss, this.hero.id, 1e6, WeaponId.Tally);
+      // Outside a tick the frag event would be cleared before step() reads it.
+      this.victory();
       return;
     }
     seg.started = true;
     seg.wave = seg.waves;
     this.clearSegment(seg);
+    // Carry the hero into the next room (its entry detection then starts it).
+    const next = this.segments[this.current + 1];
+    if (next && this.nav) {
+      const v = this.nearestReachable(next.cx, next.floorY, next.cz, next.space.id);
+      const g = this.nav.nav;
+      const h = this.hero;
+      if (v >= 0 && h.alive) {
+        h.s.x = h.prev.x = g.x(v);
+        h.s.y = h.prev.y = g.y(v) + 0.05;
+        h.s.z = h.prev.z = g.z(v);
+        h.s.vx = h.s.vy = h.s.vz = 0;
+      }
+    }
   }
 }

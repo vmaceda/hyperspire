@@ -61,6 +61,26 @@ export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
     if (e.value === 0) return [{ text: `REMIX IN ${Math.round(e.x)}`, voice: 'callout', priority: 3 }, { text: 'The Foreman is rearranging the furniture.', voice: 'foreman', priority: 0 }];
     return [{ text: 'REMIX', voice: 'callout', priority: 3 }];
   }
+  if (e.type === CombatEventType.Gauntlet) {
+    // value = GauntletEvent; weapon = segment index; flags = wave / boss phase.
+    switch (e.value) {
+      case 0:
+        return e.weapon > 0 ? [{ text: `ROOM ${e.weapon + 1}`, voice: 'callout', priority: 2 }] : [{ text: 'Run the Gauntlet. The clock is already ticking.', voice: 'foreman', priority: 0 }];
+      case 1:
+        return [{ text: 'ROOM CLEAR', voice: 'callout', priority: 3 }, { text: GAUNTLET_CLEAR[e.weapon % GAUNTLET_CLEAR.length]!, voice: 'foreman', priority: 0 }];
+      case 8:
+        return e.flags > 1 ? [{ text: `WAVE ${e.flags}`, voice: 'callout', priority: 2 }] : [];
+      case 9:
+        return [{ text: 'THE CONSTRUCT', voice: 'callout', priority: 4 }, { text: 'Meet my finest work. Do try not to scratch it.', voice: 'foreman', priority: 0 }];
+      case 6:
+        return [{ text: `PHASE ${e.flags + 1}`, voice: 'callout', priority: 3 }, { text: e.flags >= 2 ? 'Oh, now you have made it angry.' : 'It is adapting. So should you.', voice: 'foreman', priority: 0 }];
+      case 7:
+        return [{ text: 'GAUNTLET CLEARED', voice: 'callout', priority: 5 }, { text: 'Remarkable. Same time tomorrow?', voice: 'foreman', priority: 0 }];
+      case 2:
+        return e.b === viewer ? [{ text: 'BEHIND YOU', voice: 'callout', priority: 2 }] : [];
+    }
+    return [];
+  }
   if (e.type === CombatEventType.Mod) {
     return e.a === viewer ? [{ text: `OVERCLOCK: ${OVERCLOCK_CALLS[e.value] ?? ''}`, voice: 'callout', priority: 2 }] : [];
   }
@@ -105,6 +125,9 @@ export const SPECTACLE_CALLS = ['LOW GRAVITY', 'SUPPLY DROP', 'THE DROP', 'ARENA
 const FOREMAN_SPECTACLES = ['The crowd voted. Gravity lost.', 'The Foreman is feeling generous. Check the middle.', 'Hold on to something. Here it comes.', 'Rearranging the arena. Mind the gaps.'];
 
 export const FOREMAN_POWERUPS = ['Fury Core is live.', 'A contestant has gone Phase Cloak.', 'Jet Boots are in play.', 'Overshield secured.'];
+
+/** The Foreman's room-clear quips (Gauntlet Run). */
+const GAUNTLET_CLEAR = ['Adequate. Next room.', 'The door is open. Do keep up.', 'My cleaning crew thanks you.', 'Faster, contestant. The audience is ageing.', 'That one cost me money.'];
 
 export class Announcer {
   private queue: Callout[] = [];

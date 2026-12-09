@@ -42,19 +42,14 @@ export class ThemeView {
     }
     // Remix elements: gates glow in the theme accent, risers and bridges are panels with
     // an accent edge emissive (they read as machinery, not as the static kit).
+    // `movers` may be the collision world's live list: Gauntlet seals and boss risers
+    // join it later, and get meshes on the next update.
     this.movers = movers;
-    const unit = new THREE.BoxGeometry(1, 1, 1);
-    this.geos.push(unit);
-    const kinds = level.remix?.elements.map((e) => e.kind) ?? [];
-    for (let i = 0; i < movers.length; i++) {
-      const gate = kinds[i] === RemixKind.Gate;
-      const mat = new THREE.MeshStandardMaterial({ color: gate ? 0x101018 : 0x2a2f3a, emissive: accent, emissiveIntensity: gate ? 1.2 : 0.25, roughness: 0.5 });
-      this.moverMats.push(mat);
-      const m = new THREE.Mesh(unit, mat);
-      m.visible = false;
-      this.moverMeshes.push(m);
-      this.root.add(m);
-    }
+    this.unit = new THREE.BoxGeometry(1, 1, 1);
+    this.geos.push(this.unit);
+    this.kinds = level.remix?.elements.map((e) => e.kind) ?? [];
+    this.accent = accent;
+    this.addMeshes();
     for (const s of level.strikes ?? []) {
       const m = new THREE.Mesh(ring, this.strikeMat);
       m.position.set(s[0], s[1] + 0.05, s[2]);
@@ -63,7 +58,26 @@ export class ThemeView {
     }
   }
 
+  private readonly unit: THREE.BoxGeometry;
+  private readonly kinds: number[];
+  private readonly accent: number;
+
+  private addMeshes(): void {
+    for (let i = this.moverMeshes.length; i < this.movers.length; i++) {
+      const mv = this.movers[i]!;
+      // Remix elements carry their kind; Gauntlet seals flag themselves.
+      const gate = mv.gate ?? (i < this.kinds.length && this.kinds[i] === RemixKind.Gate);
+      const mat = new THREE.MeshStandardMaterial({ color: gate ? 0x101018 : 0x2a2f3a, emissive: this.accent, emissiveIntensity: gate ? 1.2 : 0.25, roughness: 0.5 });
+      this.moverMats.push(mat);
+      const m = new THREE.Mesh(this.unit, mat);
+      m.visible = false;
+      this.moverMeshes.push(m);
+      this.root.add(m);
+    }
+  }
+
   update(time: number): void {
+    if (this.moverMeshes.length < this.movers.length) this.addMeshes();
     for (let i = 0; i < this.prisms.length; i++) {
       const m = this.prisms[i]!;
       m.rotation.y = time * 0.8 + i;

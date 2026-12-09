@@ -11,6 +11,10 @@
  */
 import { Music } from './audio/music';
 import { remixRunTunables } from './game/remix';
+import { gauntletTunables } from './game/gauntlet/run';
+import { GauntletView } from './render/gauntletView';
+import { GauntletHud } from './ui/gauntletHud';
+import { Leaderboard } from './game/gauntlet/leaderboard';
 import './style.css';
 import { config } from './core/config';
 import { FixedStepLoop, FrameDriver } from './core/loop';
@@ -75,6 +79,10 @@ const MOVEMENT_DEFAULTS = structuredClone(movementTunables);
 let sim!: GameSim;
 let levelView!: LevelView;
 let themeView: ThemeView | null = null;
+let gauntletView: GauntletView | null = null;
+/** Daily Seed board (local) and whether the current run has been recorded. */
+const leaderboard = new Leaderboard();
+let runRecorded = false;
 /** Arena assembly intro: seconds played (INTRO_TIME = done). Skippable with any key or click. */
 const INTRO_TIME = 3;
 let introT = INTRO_TIME;
@@ -209,6 +217,7 @@ function simStep(dt: number): void {
 // ---- UI ----------------------------------------------------------------------------
 const hud = new Hud(app);
 const combatHud = new CombatHud(app, (slot) => collector.selectWeapon(slot));
+const gauntletHud = new GauntletHud(app);
 const announcer = new Announcer(audio, (c) => combatHud.banner(c));
 const perf = new PerfOverlay(app, BUDGETS[platform.id]);
 const debugActions: DebugActions = {
@@ -242,6 +251,8 @@ const panel = new DebugPanel(config, movementTunables, debugActions, (on) => sim
   mutators: mutatorChoice,
   remix: remixRunTunables,
   remixNow: () => sim.remix?.soon(),
+  gauntlet: gauntletTunables,
+  skipSegment: () => sim.gauntlet?.skipSegment(),
 });
 const seedScreen = new SeedScreen(app, () => choice, (c) => {
   seedScreen.toggle(false);
@@ -296,6 +307,8 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
         goals: [...map.items.map((i) => i.node), ...map.spawns.map((s) => s.node)],
         seed: map.seed,
         mutators: mutatorChoice.mask,
+        gauntlet: map.blueprint.mode === 'gauntlet' ? { spaces: map.spaces, connectors: map.connectors, nodeSpace: map.nav.nodeSpace } : undefined,
+        gauntletTunables,
       }
     : null;
   sim = new GameSim(structuredClone(level), movementTunables, config.flyer, match);
@@ -311,6 +324,19 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     renderer.scene.add(lavaMesh);
   }
   combatHud.setMutators(sim.mutators ? MUTATORS.filter((_, i) => sim.mutators!.mask & (1 << i)).map((m) => m.name) : []);
+  if (gauntletView) {
+    renderer.scene.remove(gauntletView.root);
+    gauntletView.dispose();
+    gauntletView = null;
+  }
+  if (sim.gauntlet) {
+    gauntletView = new GauntletView(sim.gauntlet);
+    renderer.scene.add(gauntletView.root);
+  }
+  runRecorded = false;
+  gauntletHud.setVisible(!!sim.gauntlet);
+  gauntletHud.hideEnd();
+  combatHud.root.classList.toggle('gauntlet', !!sim.gauntlet);
   if (sim.combat) {
     combatView = new CombatView(sim.combat, 0);
     combatView.onStep = (x, y, z) => audio.play('step', 0.35, 0.9 + ((x * 13) % 1) * 0.2, { x, y, z });
@@ -328,7 +354,7 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     renderer.scene.remove(themeView.root);
     themeView.dispose();
   }
-  themeView = new ThemeView(sim.level, sim.remix?.movers ?? [], palette.line);
+  themeView = new ThemeView(sim.level, sim.world.movers, palette.line);
   // Generated arenas assemble in (render only: the sim's warmup countdown runs meanwhile).
   introT = map ? 0 : INTRO_TIME;
   levelView.intro(introT / INTRO_TIME);
@@ -346,7 +372,8 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
   currentMap = map;
   spawnIndex = 0;
   hud.setMap(label);
-  if (sim.combat) announcer.say(`The Foreman welcomes ${sim.fighters.length} contestants to ${map ? map.seed.replace(/-/g, ' ') : 'the arena'}.`);
+  if (sim.gauntlet) announcer.say(`Welcome to the Gauntlet, contestant. ${sim.gauntlet.segmentCount} rooms. Par is ${Math.round(sim.gauntlet.par / 60)} minutes.`);
+  else if (sim.combat) announcer.say(`The Foreman welcomes ${sim.fighters.length} contestants to ${map ? map.seed.replace(/-/g, ' ') : 'the arena'}.`);
 }
 
 // ---- Combat events -> visuals, HUD, announcer, audio, feel -------------------------
@@ -358,6 +385,7 @@ function processEvents(): void {
     const e = c.events[i]!;
     combatStats.events++;
     combatView?.onEvent(e);
+    gauntletView?.onEvent(e);
     combatHud.onEvent(e, c, me);
     announcer.onEvent(e, me);
     eventAudio(e, c, me);
@@ -528,6 +556,17 @@ function eventAudio(e: CombatEvent, c: CombatSystem, me: number): void {
       break;
     case E.Remix:
       audio.play(e.value === 1 ? 'remix' : 'remixWarn', 1, 1);
+      break;
+    case E.Gauntlet:
+      // Seals opening, waves, tells, blinks, mines and the boss share existing voices.
+      if (e.value === 1) audio.play('remix', 0.8, 1.2);
+      else if (e.value === 8 || e.value === 0) audio.play('remixWarn', 0.5, 0.8);
+      else if (e.value === 2) audio.play('railCharge', 0.8, 1.6, at);
+      else if (e.value === 3) audio.play('teleport', 0.7, 1.3, at);
+      else if (e.value === 4) audio.play('lock', 0.5, 1.4, at);
+      else if (e.value === 5) audio.play('rocket', 1, 0.8, at);
+      else if (e.value === 6 || e.value === 9) audio.play('superBoom', 0.7, 0.6, at);
+      else if (e.value === 7) audio.play('superLaunch', 1, 1);
       break;
     case E.Lightning:
       audio.play(e.value === 1 ? 'thunder' : 'lock', e.value === 1 ? 1 : 0.6, e.value === 1 ? 1 : 0.7, at);
@@ -824,7 +863,12 @@ const driver = new FrameDriver((frameDt, now) => {
     const beatLen = 60 / (sim.combat ? sim.combat.t.bpm : combatTunables.bpm);
     const msx = sim.matchState;
     let lvl = 0;
-    if (msx?.live) {
+    const gr = sim.gauntlet;
+    if (gr && msx?.live) {
+      // Gauntlet: calm between rooms, up with the fight, the drop for the boss.
+      const n = gr.alive;
+      lvl = gr.boss?.alive ? 4 : n === 0 ? 1 : n < 5 ? 2 : 3;
+    } else if (msx?.live) {
       lvl = 1 + (msx.hype >= 20 ? 1 : 0) + (msx.hype >= 55 || msx.spectacle >= 0 ? 1 : 0);
       if (sim.combat!.dropT > 0) lvl = 4;
     }
@@ -840,6 +884,18 @@ const driver = new FrameDriver((frameDt, now) => {
   }
   items?.update(now / 1000);
   themeView?.update(now / 1000);
+  gauntletView?.update(now / 1000, frameDt);
+  const run = sim.gauntlet;
+  if (run) {
+    gauntletHud.update(run);
+    if (run.done && !runRecorded) {
+      // Record the finished run on the seed's local board and show the end screen.
+      runRecorded = true;
+      const rec = { seed: currentMap?.seed ?? sim.level.name, score: run.score, time: run.time, par: run.par, kills: run.kills, deaths: run.deaths, at: Date.now(), name: 'YOU' };
+      const place = run.assisted ? -1 : leaderboard.submit(rec);
+      gauntletHud.showEnd(rec, leaderboard.list(rec.seed), place, true);
+    }
+  }
   const c = sim.combat;
   if (c && items) {
     for (let i = 0; i < c.items.length; i++) {

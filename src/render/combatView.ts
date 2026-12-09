@@ -53,7 +53,45 @@ function glowGeometry(): THREE.BufferGeometry {
   ])!;
 }
 
+/** Gauntlet enemy glow colours by EnemyKind. */
+const ENEMY_GLOW = [0xffd23a, 0xff8a2a, 0xff3a3a, 0xb06aff, 0x5ae0ff, 0x7dff6a, 0xff3af0];
+
+const cyl = (rt: number, rb: number, h: number, x: number, y: number, z: number, seg = 10): THREE.BufferGeometry => new THREE.CylinderGeometry(rt, rb, h, seg).translate(x, y, z);
+
+/** Merge mixed primitives (some indexed, some not) by de-indexing them all. */
+const mergeAll = (gs: THREE.BufferGeometry[]): THREE.BufferGeometry => mergeGeometries(gs.map((g) => (g.index ? g.toNonIndexed() : g)))!;
+
+/**
+ * Gauntlet enemy shapes at their real size (feet at y = 0, facing -Z): body and glow.
+ * Each reads differently at range: drone = spiked orb, turret = squat dome with a
+ * barrel, brute = wide humanoid behind a tower shield, stalker = thin stooped blade,
+ * sniper spire = a tall needle with a lens, mine layer = a low crab, Construct = a
+ * walking tower with a core.
+ */
+function enemyGeometry(kind: number): [THREE.BufferGeometry, THREE.BufferGeometry] {
+  switch (kind) {
+    case 0:
+      return [mergeAll([new THREE.OctahedronGeometry(0.45).translate(0, 0.45, 0), box(1.1, 0.06, 0.12, 0, 0.45, 0), box(0.12, 0.06, 1.1, 0, 0.45, 0)]), new THREE.SphereGeometry(0.16, 10, 8).translate(0, 0.45, -0.38)];
+    case 1:
+      return [mergeAll([cyl(0.7, 0.85, 0.6, 0, 0.3, 0, 12), new THREE.SphereGeometry(0.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2).translate(0, 0.6, 0), box(0.18, 0.18, 1.1, 0, 1.0, -0.7)]), mergeAll([box(0.5, 0.08, 0.05, 0, 1.0, -0.56), box(0.1, 0.1, 0.06, 0, 1.0, -1.26)])];
+    case 2:
+      return [mergeAll([box(0.34, 0.95, 0.34, -0.22, 0.48, 0), box(0.34, 0.95, 0.34, 0.22, 0.48, 0), box(1.0, 0.85, 0.6, 0, 1.38, 0), box(1.3, 0.24, 0.66, 0, 1.86, 0), box(0.46, 0.4, 0.46, 0, 2.1, 0), box(1.2, 1.7, 0.12, 0, 1.25, -0.6)]), mergeAll([box(0.36, 0.09, 0.04, 0, 2.12, -0.24), box(1.0, 0.08, 0.04, 0, 1.95, -0.67), box(0.08, 1.4, 0.04, 0, 1.25, -0.67)])];
+    case 3:
+      return [mergeAll([box(0.14, 0.85, 0.18, -0.1, 0.43, 0), box(0.14, 0.85, 0.18, 0.1, 0.43, 0), box(0.4, 0.7, 0.26, 0, 1.18, 0.06).rotateX(0.25), box(0.26, 0.3, 0.4, 0, 1.6, -0.12), box(0.06, 0.06, 0.9, -0.3, 1.1, -0.3), box(0.06, 0.06, 0.9, 0.3, 1.1, -0.3)]), mergeAll([box(0.22, 0.05, 0.04, 0, 1.62, -0.33), box(0.04, 0.04, 0.9, -0.3, 1.16, -0.3), box(0.04, 0.04, 0.9, 0.3, 1.16, -0.3)])];
+    case 4:
+      return [mergeAll([cyl(0.6, 0.8, 0.4, 0, 0.2, 0, 8), cyl(0.12, 0.35, 2.4, 0, 1.6, 0, 8), box(0.14, 0.14, 1.4, 0, 2.7, -0.5)]), mergeAll([new THREE.SphereGeometry(0.22, 12, 8).translate(0, 2.8, 0), box(0.06, 0.06, 0.06, 0, 2.7, -1.22)])];
+    case 5:
+      return [mergeAll([box(1.3, 0.5, 1.0, 0, 0.7, 0), box(0.1, 0.6, 0.1, -0.6, 0.3, -0.4), box(0.1, 0.6, 0.1, 0.6, 0.3, -0.4), box(0.1, 0.6, 0.1, -0.6, 0.3, 0.4), box(0.1, 0.6, 0.1, 0.6, 0.3, 0.4), cyl(0.3, 0.3, 0.3, 0, 1.08, 0.2)]), mergeAll([box(0.6, 0.08, 0.04, 0, 0.78, -0.52), cyl(0.2, 0.2, 0.06, 0, 1.25, 0.2)])];
+    default: {
+      // The Foreman's Construct: 11 m, legs, a hull with a glowing core, a rail arm and a rocket pod.
+      return [mergeAll([box(1.6, 5, 1.8, -1.6, 2.5, 0), box(1.6, 5, 1.8, 1.6, 2.5, 0), box(5.6, 3.6, 3.4, 0, 6.6, 0), box(7, 0.8, 3.6, 0, 8.6, 0), box(2.2, 1.8, 2.2, 0, 9.9, 0), box(0.9, 0.9, 4.4, -3.4, 7.4, -1.4), box(1.6, 1.6, 1.6, 3.4, 9.4, 0.4)]), mergeAll([box(1.8, 1.8, 0.2, 0, 6.8, -1.75), box(1.4, 0.3, 0.1, 0, 10, -1.12), box(0.5, 0.5, 0.2, -3.4, 7.4, -3.65), box(1.2, 1.2, 0.1, 3.4, 9.4, -0.42)])];
+    }
+  }
+}
+
 interface FighterVis {
+  /** Gauntlet enemy kind (-1 for contestants). */
+  enemy: number;
   root: THREE.Group;
   body: THREE.Mesh;
   glow: THREE.Mesh;
@@ -240,18 +278,43 @@ export class CombatView {
     }
   }
 
+  private readonly enemyGeos = new Map<number, [THREE.BufferGeometry, THREE.BufferGeometry]>();
+
+  private enemyGeo(kind: number): [THREE.BufferGeometry, THREE.BufferGeometry] {
+    let g = this.enemyGeos.get(kind);
+    if (!g) {
+      g = enemyGeometry(kind);
+      this.enemyGeos.set(kind, g);
+    }
+    return g;
+  }
+
+  private reshape(v: FighterVis, kind: number): void {
+    const [body, glow] = this.enemyGeo(kind);
+    v.body.geometry = body;
+    v.glow.geometry = glow;
+    v.mark.geometry = body;
+    v.bodyMat.emissive.setHex(ENEMY_GLOW[kind] ?? 0xff3a3a);
+    // The Construct's big flat panels would wash out at the small-enemy glow.
+    v.bodyMat.emissiveIntensity = kind === 6 ? 0.1 : 0.3;
+    v.body.rotation.y = 0;
+    v.enemy = kind;
+  }
+
   private makeFighter(f: Fighter): FighterVis {
-    const color = fighterColor(f);
+    const color = f.enemy >= 0 ? ENEMY_GLOW[f.enemy] ?? 0xff3a3a : fighterColor(f);
     const root = new THREE.Group();
+    const geos = f.enemy >= 0 ? this.enemyGeo(f.enemy) : undefined;
     // Body is a mid-grey lit by the scene plus a faint emissive tint of the contestant's
     // colour, so silhouettes read against dark walls at range.
     const bodyMat = new THREE.MeshStandardMaterial({ color: 0x5a6078, roughness: 0.5, metalness: 0.2, emissive: color, emissiveIntensity: 0.18, transparent: true });
     const glowMat = new THREE.MeshBasicMaterial({ color, toneMapped: false, transparent: true });
-    const body = new THREE.Mesh(this.bodyGeo, bodyMat);
-    const glow = new THREE.Mesh(this.glowGeo, glowMat);
+    const body = new THREE.Mesh(geos ? geos[0] : this.bodyGeo, bodyMat);
+    const glow = new THREE.Mesh(geos ? geos[1] : this.glowGeo, glowMat);
+    if (geos) bodyMat.emissiveIntensity = f.enemy === 6 ? 0.1 : 0.3;
     // Tally mark: a magenta silhouette drawn on top of everything (through walls).
     const markMat = new THREE.MeshBasicMaterial({ color: 0xff3af0, transparent: true, opacity: 0.45, depthTest: false, depthWrite: false, toneMapped: false });
-    const mark = new THREE.Mesh(this.bodyGeo, markMat);
+    const mark = new THREE.Mesh(geos ? geos[0] : this.bodyGeo, markMat);
     mark.renderOrder = 10;
     mark.visible = false;
     const shieldMat = new THREE.MeshBasicMaterial({ color: WEAPON_INFO[WeaponId.Buzzhound]!.color, transparent: true, opacity: 0.6, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -265,7 +328,7 @@ export class CombatView {
     const echo = new THREE.Mesh(this.bodyGeo, echoMat);
     echo.visible = false;
     this.root.add(echo);
-    return { root, body, glow, bodyMat, glowMat, mark, shield, echo, stepT: 0 };
+    return { enemy: f.enemy, root, body, glow, bodyMat, glowMat, mark, shield, echo, stepT: 0 };
   }
 
   /** Feed one combat event (call for every event after each sim step). */
@@ -457,6 +520,19 @@ export class CombatView {
       const s = f.s;
       v.root.position.set(p.x + (s.x - p.x) * alpha, p.y + (s.y - p.y) * alpha, p.z + (s.z - p.z) * alpha);
       v.root.rotation.y = s.yaw;
+      // Pool slots are re-used for other kinds: swap to the shape of the current one.
+      if (f.enemy !== v.enemy && f.enemy >= 0) this.reshape(v, f.enemy);
+      if (v.enemy >= 0) {
+        // Enemies are modelled at size; drones bob and spin their rotor cross.
+        v.root.scale.set(1, 1, 1);
+        if (v.enemy === 0) {
+          v.root.position.y += Math.sin(time * 5 + i) * 0.08;
+          v.body.rotation.y = time * 6;
+        }
+        v.glowMat.color.set(f.charge >= 0 && Math.sin(time * 30) > 0 ? 0xffffff : ENEMY_GLOW[v.enemy]!);
+        v.mark.visible = f.markT > 0 && f.markBy === this.viewer;
+        continue;
+      }
       v.root.scale.y = s.height / 1.8;
       const cloak = f.cloak > 0;
       const protect = f.protectT > 0 && Math.sin(time * 30) > 0;
@@ -696,5 +772,9 @@ export class CombatView {
     });
     this.bodyGeo.dispose();
     this.glowGeo.dispose();
+    for (const [b, g] of this.enemyGeos.values()) {
+      b.dispose();
+      g.dispose();
+    }
   }
 }

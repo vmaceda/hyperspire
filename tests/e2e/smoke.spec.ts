@@ -334,3 +334,34 @@ test('a full bot match: 11 bots, countdown, match strip, results and rematch, no
   await expect(page.locator('.ch-results.show')).toHaveCount(0);
   expect(errors, errors.join('\n')).toEqual([]);
 });
+
+test('a Gauntlet Run: HUD, enemies, rooms open in order, the boss, the end screen, no errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('./?seed=DAILY-TEST-1&mode=gauntlet&quality=low');
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__?.ready === true, null, { timeout: 60_000 });
+  await expect(page.locator('.gh-top')).toBeVisible();
+  await expect(page.locator('.ch-match')).toBeHidden();
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.sim.gauntlet.alive > 0, null, { timeout: 45_000 });
+  await expect(page.locator('.gh-room')).toContainText('ROOM 1/');
+  // Debug skip through every room (each skip carries the hero into the next room).
+  for (let i = 0; i < 12; i++) {
+    const last = await page.evaluate(() => {
+      const r = (window as any).__HYPERSPIRE__.sim.gauntlet;
+      if (r.current < r.segmentCount - 1) r.skipSegment();
+      return r.current === r.segmentCount - 1;
+    });
+    if (last) break;
+    await waitTicks(page, 20);
+  }
+  await page.waitForFunction(() => (window as any).__HYPERSPIRE__.sim.gauntlet.boss?.alive === true, null, { timeout: 30_000 });
+  await expect(page.locator('.gh-boss')).toBeVisible();
+  await page.evaluate(() => (window as any).__HYPERSPIRE__.sim.gauntlet.skipSegment());
+  await expect(page.locator('.gh-end.show')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.gh-end')).toContainText('GAUNTLET CLEARED');
+  await expect(page.locator('.gh-end')).toContainText('not recorded');
+  expect(errors, errors.join('\n')).toEqual([]);
+});

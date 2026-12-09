@@ -3,6 +3,7 @@
  * so every change takes effect on the next tick.
  */
 import type { RemixTunables } from '../game/remix';
+import type { GauntletTunables } from '../game/gauntlet/run';
 import { MUTATORS } from '../game/mutators';
 import GUI from 'lil-gui';
 import type { Config } from '../core/config';
@@ -25,6 +26,9 @@ export interface CombatPanel {
   /** Live Remix schedule (edited live) and an immediate remix. */
   remix: RemixTunables;
   remixNow: () => void;
+  /** Gauntlet Run director, scoring and fairness tunables, and a skip for testing. */
+  gauntlet: GauntletTunables;
+  skipSegment: () => void;
 }
 
 export interface MapActions {
@@ -121,6 +125,16 @@ export class DebugPanel {
       rf.add(cp.remix, 'warn', 1, 20, 1).name('Warning (s)');
       rf.add(cp.remix, 'moveTime', 0.3, 4, 0.1).name('Move time (s)');
       rf.add(cp, 'remixNow').name('Remix now');
+      const gf = g.addFolder('Gauntlet Run');
+      gf.close();
+      const gt = cp.gauntlet as unknown as Record<string, number>;
+      for (const [k, lo, hi, st] of [
+        ['maxAlive', 2, 18, 1], ['base', 1, 10, 1], ['perSegment', 0, 4, 0.5], ['waves', 1, 5, 1], ['wavesLate', 1, 6, 1],
+        ['nextWaveAt', 0, 6, 1], ['waveTimeout', 5, 60, 1], ['spawnMinDist', 4, 24, 1], ['relocateAfter', 5, 60, 1], ['calmRegen', 0, 40, 1],
+        ['parSpeed', 2, 12, 0.5], ['parPerWave', 5, 60, 1], ['parBoss', 20, 200, 5], ['parBonus', 0, 60, 1], ['clearBonus', 0, 2000, 50], ['deathPenalty', 0, 1000, 25],
+        ['mineRadius', 1, 8, 0.1], ['mineDamage', 5, 100, 1], ['bossRocketEvery', 1, 20, 0.5], ['bossRocketDamage', 1, 40, 1], ['bossDronesEvery', 4, 60, 1],
+      ] as const) gf.add(gt, k, lo, hi, st);
+      gf.add(cp, 'skipSegment').name('Skip room');
       rf.close();
       const mf2 = g.addFolder('Match and Hype');
       const m = cp.match;

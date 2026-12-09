@@ -66,6 +66,8 @@ export interface Mover {
   active: boolean;
   min: [number, number, number];
   max: [number, number, number];
+  /** Render hint: a glowing gate or seal (not a platform). */
+  gate?: boolean;
 }
 
 /**
