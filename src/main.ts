@@ -80,6 +80,13 @@ import { enterFullscreen, fullscreenAvailable, initPwa, installAvailable, instal
 import { nativeBridge } from './platform/native';
 import { Progress } from './game/progress';
 import { seedStore } from './ui/seedScreen';
+import { NetClient, netTunables } from './net/client';
+import { connectWs, normalizeServerUrl } from './net/wsLink';
+import type { MatchStart, RosterSeat } from './net/protocol';
+import { OnlineMenus } from './ui/menu/onlineScreens';
+import { GENERATOR_VERSION } from './world/gen/config';
+import { copyFrame } from './input/actions';
+import { MODE_NAMES } from './world/gen/types';
 
 const app = document.getElementById('app')!;
 const platform = detectPlatform();
@@ -120,6 +127,15 @@ renderer.setupEnvironment();
 const MOVEMENT_DEFAULTS = structuredClone(movementTunables);
 // Replaced on every map load (applyLevel); everything below reads the current ones.
 let sim!: GameSim;
+/** Online play (Phase 7): the server connection, if any. */
+let net: NetClient | null = null;
+/** Roster of the online match being built (applyLevel makes a mirror sim from it). */
+let onlineRoster: RosterSeat[] | null = null;
+/** In an online match: the sim follows the server and never pauses. */
+const netOn = (): boolean => net !== null && net.state === 'playing';
+/** Generator settings as shipped: online maps must match the server's exactly. */
+const GEN_DEFAULTS = structuredClone(genTunables);
+const NO_INPUT: InputFrame = emptyFrame();
 let levelView!: LevelView;
 let themeView: ThemeView | null = null;
 let gauntletView: GauntletView | null = null;
@@ -239,6 +255,23 @@ function respawn(next = false): void {
 }
 
 function simStep(dt: number): void {
+  if (net && netOn()) {
+    // Online: the client predicts me and draws everyone else from snapshots (src/net/client.ts).
+    // Behind a menu the match keeps running and I send no input.
+    collector.sampleTick(dt, frame);
+    if (menus.open || touchEditor.open) {
+      const d = frame.device;
+      copyFrame(NO_INPUT, frame);
+      frame.device = d;
+    }
+    net.tick(frame, dt);
+    processEvents();
+    const p = sim.player;
+    events |= p.events;
+    if (p.events & MoveEvent.Land) landSpeed = Math.max(landSpeed, p.landSpeed);
+    if (p.events & MoveEvent.StepUp) stepUp += p.stepUp;
+    return;
+  }
   if (playback) {
     collector.sampleTick(dt, scratch); // keep live input drained while watching
     if (!playback.next(frame)) {
@@ -415,7 +448,7 @@ let quickReady: string | null = null;
 let firstLiveAt = -1;
 let suppressUnlockPause = false;
 
-const paused = (): boolean => menus.open || touchEditor.open;
+const paused = (): boolean => (menus.open || touchEditor.open) && !netOn();
 
 function setupFromChoice(): MatchSetup {
   return { seed: choice.seed, mode: choice.mode, theme: choice.theme, bots: botTunables.count, tier: botTunables.tier };
@@ -500,8 +533,17 @@ const gameMenus = new GameMenus(menus, {
     menus.close();
     rematch();
   },
-  quitToMenu: openMain,
+  quitToMenu: () => {
+    if (net && net.state !== 'menu' && net.state !== 'offline') net.leave();
+    onlineMatch = false;
+    openMain();
+  },
   share: shareSeed,
+  playOnline: () => {
+    menus.push(onlineMenus.online());
+    void netConnect();
+  },
+  online: () => netOn(),
   editTouchLayout: () => {
     menus.root.style.display = 'none';
     touch.setVisible(true);
@@ -528,6 +570,184 @@ const gameMenus = new GameMenus(menus, {
   quit: native ? () => void profileStore.flush().then(() => native.quit()) : undefined,
   storageKind: () => (profileStore.backend === 'indexeddb' ? 'IndexedDB' : profileStore.backend === 'localstorage' ? 'localStorage' : 'memory only (private browsing?)'),
 });
+// ---- Online (Phase 7) -----------------------------------------------------------------
+const SERVER_KEY = 'hyperspire.server';
+let serverAddr = params.get('server') ?? (() => {
+  try {
+    return localStorage.getItem(SERVER_KEY) ?? '';
+  } catch {
+    return '';
+  }
+})();
+let netStatus = 'Not connected';
+let netBusy = false;
+
+function refreshOnline(): void {
+  const id = menus.top?.id;
+  if (id === 'online' || id === 'lobby') menus.refresh();
+}
+
+function showLobby(): void {
+  suppressUnlockPause = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+  if (menus.top?.id === 'lobby') return menus.refresh();
+  if (menus.top?.id !== 'online') {
+    menus.show(gameMenus.main());
+    menus.push(onlineMenus.online());
+  }
+  menus.push(onlineMenus.lobby());
+}
+
+async function netConnect(): Promise<void> {
+  if ((net && net.link.open) || netBusy) return;
+  netBusy = true;
+  const url = normalizeServerUrl(serverAddr);
+  netStatus = `Connecting to ${url}…`;
+  refreshOnline();
+  try {
+    const link = await connectWs(url);
+    const c = new NetClient(link, prof().name || 'PLAYER', netTunables);
+    net = c;
+    c.onWelcome = () => {
+      netStatus = `Connected · ${url}`;
+      refreshOnline();
+    };
+    c.onLobby = () => {
+      if (c.state === 'lobby') showLobby();
+    };
+    c.onStart = (st) => void loadOnline(c, st);
+    c.onEnd = () => showLobby();
+    c.onError = (msg) => {
+      netStatus = msg;
+      toast('Online', msg);
+      refreshOnline();
+    };
+    c.onClose = () => {
+      if (net !== c) return;
+      const wasPlaying = onlineMatch;
+      net = null;
+      onlineMatch = false;
+      netStatus = 'Disconnected';
+      toast('Online', 'Disconnected from the server.');
+      if (wasPlaying || menus.top?.id === 'lobby') openMain();
+      else refreshOnline();
+    };
+  } catch (e) {
+    netStatus = `Could not connect: ${e instanceof Error ? e.message : String(e)}`;
+  } finally {
+    netBusy = false;
+    refreshOnline();
+  }
+}
+
+/** True while the loaded arena is an online match's mirror. */
+let onlineMatch = false;
+
+/** The server started a match: build the same arena from its seed, then play. */
+async function loadOnline(c: NetClient, st: MatchStart): Promise<void> {
+  const seq = ++loadSeq;
+  mapReady = false;
+  loading.style.display = 'flex';
+  loading.innerHTML = `JOINING MATCH<small>${st.seed} · ${MODE_NAMES[st.mode].toUpperCase()}</small>`;
+  if (st.gen !== GENERATOR_VERSION) {
+    loading.innerHTML = `VERSION MISMATCH<small>The server builds arenas with generator v${st.gen}; this build has v${GENERATOR_VERSION}. Update the game.</small>`;
+    c.leave();
+    setTimeout(() => (loading.style.display = 'none'), 4000);
+    return;
+  }
+  try {
+    const r = await generateInWorker(st.seed, st.mode, undefined, structuredClone(GEN_DEFAULTS));
+    if (seq !== loadSeq || net !== c || c.state !== 'loading') return;
+    const m = r.map;
+    const theme = THEMES[m.blueprint.theme];
+    onlineRoster = c.localRoster();
+    try {
+      applyLevel(m.level, r.chunks, theme, m, `${m.seed} · ${m.blueprint.mode.toUpperCase()} · ONLINE`);
+    } finally {
+      onlineRoster = null;
+    }
+    choice = { seed: m.seed, mode: m.blueprint.mode };
+    onlineMatch = true;
+    loading.style.display = 'none';
+    mapReady = true;
+    c.begin(sim);
+    loop.reset();
+    if (menus.open) menus.close();
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    loading.innerHTML = `GENERATION FAILED<small>${e instanceof Error ? e.message : String(e)}</small>`;
+    c.leave();
+    setTimeout(() => (loading.style.display = 'none'), 2500);
+  }
+}
+
+// Debug panel: net tunables and live connection numbers.
+const netStats = { rtt: 0, queued: 0, corrections: 0, lastCorrection: 0, downKBs: 0 };
+{
+  const nf = panel.gui.addFolder('Net (online)');
+  nf.add(netTunables, 'interpDelay', 0, 0.2, 0.005).name('Interp delay (s)');
+  nf.add(netTunables, 'smoothing', 0, 0.3, 0.01).name('Correction smoothing (s)');
+  nf.add(netTunables, 'targetQueue', 0, 6, 1).name('Target input queue');
+  nf.add(netTunables, 'maxDilation', 0, 0.1, 0.005).name('Max clock dilation');
+  nf.add(netStats, 'rtt').name('RTT (ms)').listen().disable();
+  nf.add(netStats, 'queued').name('Server queue').listen().disable();
+  nf.add(netStats, 'corrections').name('Corrections').listen().disable();
+  nf.add(netStats, 'lastCorrection').name('Last correction (m)').listen().disable();
+  nf.add(netStats, 'downKBs').name('Down (KB/s)').listen().disable();
+  nf.close();
+}
+let netBytesT = 0;
+let netBytesWas = 0;
+function updateNetStats(dt: number): void {
+  if (!net) return;
+  netStats.rtt = Math.round(net.rtt);
+  netStats.queued = net.queued;
+  netStats.corrections = net.corrections;
+  netStats.lastCorrection = Math.round(net.lastCorrection * 1000) / 1000;
+  netBytesT += dt;
+  if (netBytesT >= 1) {
+    netStats.downKBs = Math.round((net.bytesIn - netBytesWas) / netBytesT / 102.4) / 10;
+    netBytesWas = net.bytesIn;
+    netBytesT = 0;
+  }
+}
+
+const onlineMenus = new OnlineMenus(menus, {
+  status: () => netStatus,
+  connected: () => !!net && net.link.open && net.state !== 'connecting',
+  name: () => prof().name,
+  setName: (n) => {
+    prof().name = n.slice(0, 16);
+    profileStore.touch();
+  },
+  server: () => serverAddr,
+  setServer: (v) => {
+    if (v === serverAddr) return;
+    serverAddr = v;
+    try {
+      localStorage.setItem(SERVER_KEY, v);
+    } catch {
+      /* private mode: keep it for this session only */
+    }
+    // A new address: drop the old connection; CONNECT uses the new one.
+    if (net) {
+      const old = net;
+      net = null;
+      old.link.close();
+      netStatus = 'Not connected';
+    }
+  },
+  connect: () => void netConnect(),
+  quick: () => net?.quick(),
+  create: () => net?.create(),
+  join: (code) => net?.join(code),
+  lobby: () => net?.lobby ?? null,
+  me: () => net?.id ?? -1,
+  vote: (i) => net?.vote(i),
+  ready: (on) => net?.ready(on),
+  leave: () => net?.leave(),
+});
+
 initPwa(() => {
   if (menus.top?.id === 'main') menus.refresh();
 });
@@ -647,7 +867,8 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
         nav: navFromData(map),
         goals: [...map.items.map((i) => i.node), ...map.spawns.map((s) => s.node)],
         seed: map.seed,
-        mutators: mutatorChoice.mask,
+        mutators: onlineRoster ? 0 : mutatorChoice.mask,
+        mirror: onlineRoster ?? undefined,
         gauntlet: map.blueprint.mode === 'gauntlet' ? { spaces: map.spaces, connectors: map.connectors, nodeSpace: map.nav.nodeSpace } : undefined,
         gauntletTunables,
       }
@@ -1072,6 +1293,9 @@ function popcount(n: number): number {
 let loadSeq = 0;
 async function loadMap(c: MapChoice, push = true): Promise<void> {
   const seq = ++loadSeq;
+  // An offline arena replaces any online match: leave its room.
+  if (onlineMatch && net && net.state !== 'menu' && net.state !== 'offline') net.leave();
+  onlineMatch = false;
   choice = c;
   mapReady = false;
   loading.style.display = 'flex';
@@ -1119,6 +1343,9 @@ window.addEventListener('keydown', (e) => {
   } else if (e.repeat) {
     return;
   } else if (seedScreen.open) {
+    return;
+  } else if (netOn() && (e.code === 'Enter' || e.code === 'KeyR' || e.code === 'KeyG' || e.code === 'KeyM' || e.code === 'KeyN')) {
+    // Online: no rematch, respawn, new seed, seed screen or noclip (the server decides).
     return;
   } else if (e.code === 'Enter' && sim.matchState?.phase === MatchPhase.Over) {
     rematch();
@@ -1184,6 +1411,7 @@ function movementState(): string {
 }
 
 let prevPadButtons = 0;
+let netScaled = false;
 const driver = new FrameDriver((frameDt, now) => {
   pad.poll();
   // Menus: D-pad / stick navigation; Menu (Start) pauses during play.
@@ -1210,12 +1438,23 @@ const driver = new FrameDriver((frameDt, now) => {
   }
 
   driver.renderCapFps = config.render.renderCapFps;
+  // Online: dilate the fixed-step clock a few percent to keep the server's input queue short.
+  // (Offline, the debug panel's slow motion owns timeScale.)
+  if (netOn()) {
+    config.loop.timeScale = net!.timeScale;
+    netScaled = true;
+  } else if (netScaled) {
+    config.loop.timeScale = 1;
+    netScaled = false;
+  }
+  net?.idle(frameDt);
+  updateNetStats(frameDt);
   // Hitstop: hold the simulation for a few frames (render keeps going).
   let r: { steps: number; alpha: number };
   if (isPaused) {
     // Offline play pauses the whole simulation behind menus (render keeps going).
     r = { steps: 0, alpha: lastAlpha };
-  } else if (hitstopT > 0) {
+  } else if (hitstopT > 0 && !netOn()) {
     hitstopT -= frameDt;
     r = { steps: 0, alpha: lastAlpha };
   } else r = loop.advance(frameDt, simStep);
@@ -1296,6 +1535,12 @@ const driver = new FrameDriver((frameDt, now) => {
     pose.y += (Math.random() - 0.5) * shakeAmt * 0.05;
   }
   pose.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pose.pitch));
+  // Online: a reconciliation moves me at once in the sim but the camera eases over (offset decays).
+  if (netOn() && meF?.alive) {
+    pose.x += net!.offset.x;
+    pose.y += net!.offset.y;
+    pose.z += net!.offset.z;
+  }
   eyePos.set(pose.x, pose.y, pose.z);
   const anchor = sim.noclip ? -1 : sim.controller.harpoonTarget(p);
   // Soundtrack and beat pulse, both on the sim's beat clock (the lab uses its tick clock).
@@ -1507,6 +1752,26 @@ Object.assign(window, {
     },
     get paused() {
       return paused();
+    },
+    /** Online client state for tests (null when not connected). */
+    get net() {
+      const c = net;
+      if (!c) return null;
+      return {
+        state: c.state,
+        id: c.id,
+        /** My server fighter id, and server id -> local fighter index for every seat. */
+        seat: c.start?.you ?? -1,
+        local: c.start ? c.start.roster.map((_, i) => c.perm(i)) : [],
+        lobby: c.lobby,
+        rtt: c.rtt,
+        corrections: c.corrections,
+        correctionMax: c.correctionMax,
+        snapshotsIn: c.snapshotsIn,
+        queued: c.queued,
+        fighters: sim?.fighters.length ?? 0,
+        fightersAt: sim?.combat ? sim.combat.fighters.map((f) => ({ x: f.s.x, y: f.s.y, z: f.s.z, alive: f.alive })) : [],
+      };
     },
     get firstLiveAt() {
       return firstLiveAt;

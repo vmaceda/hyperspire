@@ -420,7 +420,14 @@ export class Room {
     return this.options[best]!;
   }
 
+  private lobbyT = 0;
+
   update(dt: number): void {
+    // Refresh the lobby every 2 s while choosing (ping column).
+    if (this.phase === 'vote' && (this.lobbyT += dt) >= 2) {
+      this.lobbyT = 0;
+      this.broadcast();
+    }
     if (this.phase === 'countdown') {
       const before = Math.ceil(this.countdown);
       this.countdown -= dt;

@@ -49,6 +49,10 @@ export interface MenuContext {
   storageKind: () => string;
   /** Desktop (Steam) build only: quit the app. */
   quit?: () => void;
+  /** Open the Play Online screen. */
+  playOnline: () => void;
+  /** In an online match (no restart; quitting leaves the room). */
+  online: () => boolean;
 }
 
 const THEMES: (ThemeId | '')[] = ['', 'neon-foundry', 'orbital-cathedral', 'glacier-relay', 'storm-spire', 'flooded-server-farm', 'candy-reactor'];
@@ -90,6 +94,7 @@ export class GameMenus {
       rows: () => {
         const rows: Row[] = [
           { kind: 'button', id: 'quick', label: 'QUICK PLAY', sub: 'New arena · Frenzy · bots', primary: true, action: () => c.quickPlay() },
+          { kind: 'button', id: 'online', label: 'Play online', sub: 'Lobbies · seed vote · up to 8 players', action: () => c.playOnline() },
           { kind: 'button', id: 'daily', label: 'Daily Gauntlet', sub: dailySeed(), action: () => c.start({ seed: dailySeed(), mode: 'gauntlet', bots: -1, tier: 4 }) },
           { kind: 'button', id: 'custom', label: 'Custom match', sub: 'Mode, seed, theme, bots', action: () => this.m.push(this.play()) },
           { kind: 'button', id: 'settings', label: 'Settings', action: () => this.m.push(this.settings()) },
@@ -149,9 +154,9 @@ export class GameMenus {
       rows: () => {
         const seed = c.current().seed;
         const fav = c.profile.profile.favouriteSeeds.includes(seed);
-        return [
+        const rows: Row[] = [
           { kind: 'button', id: 'resume', label: 'Resume', primary: true, action: () => c.resume() },
-          { kind: 'button', id: 'restart', label: 'Restart match', action: () => c.restart() },
+          ...(c.online() ? [] : [{ kind: 'button', id: 'restart', label: 'Restart match', action: () => c.restart() } as Row]),
           { kind: 'button', id: 'settings', label: 'Settings', action: () => this.m.push(this.settings()) },
           {
             kind: 'button',
@@ -165,8 +170,9 @@ export class GameMenus {
               }),
           },
           { kind: 'button', id: 'fav', label: fav ? 'Unfavourite seed' : 'Favourite seed', action: () => (c.profile.toggleFavourite(seed), this.m.refresh()) },
-          { kind: 'button', id: 'quit', label: 'Quit to main menu', action: () => c.quitToMenu() },
+          { kind: 'button', id: 'quit', label: c.online() ? 'Leave match' : 'Quit to main menu', action: () => c.quitToMenu() },
         ];
+        return rows;
       },
     };
   }

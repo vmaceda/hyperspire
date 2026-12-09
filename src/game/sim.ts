@@ -72,7 +72,7 @@ export interface MatchSetup extends CombatSetup {
   humans?: HumanSeat[];
   /**
    * Online client: the whole roster in local id order. Every fighter is created, no
-   * bot brains run, and the state is written by snapshots (src/net/mirror.ts).
+   * bot brains run, and the state is written by snapshots (src/net/client.ts).
    */
   mirror?: HumanSeat[];
   /** Explicit line-up instead of the seeded roster. */

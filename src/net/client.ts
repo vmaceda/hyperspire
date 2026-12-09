@@ -397,6 +397,16 @@ export class NetClient implements SnapshotSink {
     }
   }
 
+  /** Outside a match (menus, lobby): keep the ping fresh for the lobby's ping column. */
+  idle(dt: number): void {
+    if (this.state === 'playing' || this.state === 'offline' || !this.link.open) return;
+    this.pingT -= dt;
+    if (this.pingT <= 0) {
+      this.pingT = 2;
+      this.link.send(JSON.stringify({ t: 'ping', c: this.time(), rtt: this.rtt }));
+    }
+  }
+
   private readonly lookOnly = emptyFrame();
 
   /** My movement for one tick, as the server's combat step would move me. */

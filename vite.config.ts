@@ -36,6 +36,8 @@ export default defineConfig({
   },
   plugins: [serviceWorker()],
   worker: { format: 'es' },
-  server: { host: true },
-  preview: { host: true },
+  // /ws goes to the game server in development (pnpm server, port 8787), so the default
+  // server address (same host, path /ws) works with `pnpm dev` too.
+  server: { host: true, proxy: { '/ws': { target: 'ws://localhost:8787', ws: true } } },
+  preview: { host: true, proxy: { '/ws': { target: 'ws://localhost:8787', ws: true } } },
 });
