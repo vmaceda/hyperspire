@@ -41,6 +41,10 @@ export const genTunables: GenTunables = {
     duel: { size: 'small', players: [2, 2], rooms: [4, 5], spawns: 6, weapons: 3, powerups: 1, health: 5, armor: 2, ammo: 4 },
     frenzy: { size: 'medium', players: [4, 12], rooms: [6, 7], spawns: 12, weapons: 6, powerups: 2, health: 8, armor: 3, ammo: 7 },
     team: { size: 'large', players: [4, 12], rooms: [8, 9], spawns: 16, weapons: 8, powerups: 3, health: 10, armor: 4, ammo: 9 },
+    // Core Heist: two bases need room between them, like Team Frenzy (3 to 6 a side).
+    heist: { size: 'large', players: [6, 12], rooms: [8, 9], spawns: 16, weapons: 8, powerups: 3, health: 10, armor: 4, ammo: 9 },
+    // King of the Spire: a Frenzy-sized arena; the hill sites are its highest floors.
+    koth: { size: 'medium', players: [4, 12], rooms: [6, 7], spawns: 12, weapons: 6, powerups: 2, health: 8, armor: 3, ammo: 7 },
     gauntlet: { size: 'linear', players: [1, 1], rooms: [8, 10], spawns: 1, weapons: 6, powerups: 2, health: 10, armor: 3, ammo: 8 },
   },
   themes: ['neon-foundry', 'orbital-cathedral', 'glacier-relay', 'storm-spire', 'flooded-server-farm', 'candy-reactor'],

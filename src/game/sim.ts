@@ -25,9 +25,10 @@ import { NavEdgeKind } from '../world/gen/types';
 import { BotNav } from '../ai/botNav';
 import { EXTRA_BOTS, PERSONALITIES, type Personality } from '../ai/personalities';
 import type { NavGraph } from '../world/nav/navGraph';
-import type { ModeId } from '../world/gen/types';
+import { isTeamMode, type ModeId } from '../world/gen/types';
 import { RngRoot } from '../core/rng';
 import { Match, MatchPhase, type MatchTunables } from './match';
+import { Objectives, objectiveTunables, type ModeGoal, type ObjectiveTunables } from './objectives';
 import { has, mutateMovement, MutatorId, Mutators, mutatorTunables, type MutatorTunables } from './mutators';
 
 /** One bot seat, for benches and tests that pick the line-up themselves. */
@@ -66,6 +67,8 @@ export interface MatchSetup extends CombatSetup {
   /** Live Remix: false turns it off; tunables default to remixRunTunables. */
   remix?: boolean;
   remixTunables?: RemixTunables;
+  /** Core Heist / King of the Spire tunables (default objectiveTunables). */
+  objectiveTunables?: ObjectiveTunables;
 }
 
 /** How many bots a match gets: explicit count, else Duel 1, else the map's players - 1 (team: even sides). */
@@ -75,7 +78,7 @@ export function botCount(setup: Pick<MatchSetup, 'bots' | 'mode' | 'players' | '
   if (setup.bots.count >= 0) return Math.min(11, setup.bots.count);
   if (setup.mode === 'duel') return 1;
   // Team Frenzy rounds an odd blueprint up so the two teams are even (player + bots).
-  const players = setup.mode === 'team' ? Math.min(12, setup.players + (setup.players % 2)) : setup.players;
+  const players = isTeamMode(setup.mode) ? Math.min(12, setup.players + (setup.players % 2)) : setup.players;
   return Math.max(1, Math.min(11, players - 1));
 }
 
@@ -199,6 +202,16 @@ export class GameSim {
       const rx = this.remix;
       this.matchState.flipHook = () => rx.soon();
     }
+    if (match.mode === 'heist' || match.mode === 'koth') {
+      const ot = match.objectiveTunables ?? objectiveTunables;
+      const obj = new Objectives(match.mode, ot, combat, match.spawns, match.nav, new RngRoot(`${match.seed}|objective`, 1).stream('hill'), this.matchState.teamScores);
+      this.matchState.objective = obj;
+      this.matchState.limits.timeLimit = match.mode === 'heist' ? ot.heist.timeLimit : ot.koth.timeLimit;
+      if (nav) {
+        const near = (x: number, y: number, z: number): number => nav.index.nearest(x, y, z);
+        for (const b of this.brains) b.modeGoal = (out: ModeGoal) => obj.botGoal(combat, b.f, near, out);
+      }
+    }
     if (match.mode === 'gauntlet' && match.gauntlet) {
       const run = new GauntletRun(combat, this.world, level, match.gauntlet, nav, new RngRoot(`${match.seed}|gauntlet`, 1).stream('run'), tunables, match.gauntletTunables ?? gauntletTunables);
       this.gauntlet = run;
@@ -276,7 +289,10 @@ export class GameSim {
       if (this.remix && m.live) {
         const v = this.remix.version;
         this.remix.step(dt);
-        if (v !== this.remix.version) this.botNav?.setBlocked(this.remix.blocked);
+        if (v !== this.remix.version) {
+          this.botNav?.setBlocked(this.remix.blocked);
+          m.objective?.onRemix(c);
+        }
       }
       // Brains hear about frags, pickups and respawns.
       for (let k = 0; k < c.eventCount; k++) {

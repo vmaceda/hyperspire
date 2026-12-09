@@ -6,7 +6,8 @@
  *
  * The rules that choose a callout are pure (`calloutsFor`), so they are unit-tested.
  */
-import { CombatEventType, EventFlag, type CombatEvent } from '../game/combat/types';
+import { CombatEventType, EventFlag, TEAM_NAMES, type CombatEvent } from '../game/combat/types';
+import { ObjEvent } from '../game/objectives';
 import { WEAPON_INFO } from '../game/combat/config';
 import type { AudioEngine } from './audio';
 
@@ -42,6 +43,29 @@ export function calloutsFor(e: CombatEvent, viewer: number): Callout[] {
       return [{ text: won ? 'The Foreman declares you champion of this spire.' : 'The Foreman calls time. Contestants, stand down.', voice: 'foreman', priority: 0 }];
     }
     return [];
+  }
+  if (e.type === CombatEventType.Objective) {
+    // Core Heist: b = the core's team; a = who. King of the Spire: a = holder.
+    const core = `${TEAM_NAMES[e.b] ?? ''} CORE`;
+    switch (e.value) {
+      case ObjEvent.Taken:
+        return [{ text: e.a === viewer ? 'YOU HAVE THE CORE' : `${core} TAKEN`, voice: 'callout', priority: 4 }];
+      case ObjEvent.Dropped:
+        return [{ text: `${core} DROPPED`, voice: 'callout', priority: 3 }];
+      case ObjEvent.Returned:
+        return [{ text: `${core} RETURNED`, voice: 'callout', priority: 3 }];
+      case ObjEvent.Captured:
+        return [
+          { text: `${TEAM_NAMES[e.weapon] ?? ''} TEAM SCORES`, voice: 'callout', priority: 5 },
+          { text: e.a === viewer ? 'A clean heist. The Foreman approves.' : 'The core has changed hands. The crowd is on its feet.', voice: 'foreman', priority: 0 },
+        ];
+      case ObjEvent.HillMoved:
+        return [{ text: 'THE HILL HAS MOVED', voice: 'callout', priority: 3 }];
+      case ObjEvent.HillHolder:
+        return e.a === viewer ? [{ text: 'YOU HOLD THE SPIRE', voice: 'callout', priority: 2 }] : [];
+      default:
+        return [];
+    }
   }
   if (e.type === CombatEventType.Super) {
     // value 0 dropped, 1 picked up (a = holder), 2 launched.

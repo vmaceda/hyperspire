@@ -33,6 +33,7 @@ import { PowerupId, WeaponId } from './combat/config';
 import { CombatEventType as E, EventFlag, ItemCode, type Fighter } from './combat/types';
 import type { PlayerController } from './movement/player';
 import type { ModeId } from '../world/gen/types';
+import type { Objectives } from './objectives';
 
 export const MatchPhase = { Warmup: 0, Live: 1, Over: 2 } as const;
 export type MatchPhase = (typeof MatchPhase)[keyof typeof MatchPhase];
@@ -121,6 +122,8 @@ export class Match {
   /** Gravity scale outside Low Gravity spectacles (the Low Gravity mutator lowers it). */
   baseGravity = 1;
   readonly limits: ModeLimits;
+  /** Core Heist / King of the Spire state (null in the other modes). */
+  objective: Objectives | null = null;
 
   constructor(
     readonly mode: ModeId,
@@ -132,7 +135,8 @@ export class Match {
     private readonly dropSpots: [number, number, number][],
   ) {
     // The Gauntlet Run ends on its own terms (the boss), never on frags or time.
-    this.limits = mode === 'gauntlet' ? { fragLimit: 0, timeLimit: 0 } : mode === 'duel' ? t.duel : mode === 'team' ? t.team : t.frenzy;
+    // Objective modes end on their own score; the time limit comes from the objective tunables (set by the sim).
+    this.limits = mode === 'gauntlet' ? { fragLimit: 0, timeLimit: 0 } : mode === 'duel' ? t.duel : mode === 'team' ? t.team : mode === 'heist' || mode === 'koth' ? { fragLimit: 0, timeLimit: 600 } : t.frenzy;
   }
 
   get live(): boolean {
@@ -182,8 +186,13 @@ export class Match {
       else for (const f of sys.fighters) if (f.frags >= lim.fragLimit) over = true;
     }
     if (lim.timeLimit > 0 && this.time >= lim.timeLimit) over = true;
+    const obj = this.objective;
+    if (obj) {
+      obj.step(sys, dt);
+      if (obj.over) over = true;
+    }
     if (over) {
-      this.winner = this.leader(sys);
+      this.winner = obj ? (obj.over ? obj.winner : obj.leader(sys)) : this.leader(sys);
       if (this.spectacle >= 0) this.endSpectacle(sys);
       this.setPhase(sys, MatchPhase.Over);
     }
@@ -217,6 +226,7 @@ export class Match {
 
   /** Current leader: fighter id (FFA) or team (Team Frenzy); -1 on a tie. */
   leader(sys: CombatSystem): number {
+    if (this.objective) return this.objective.leader(sys);
     if (this.team) {
       const [a, b] = this.teamScores;
       return a! > b! ? 0 : b! > a! ? 1 : -1;
@@ -232,9 +242,14 @@ export class Match {
   /** Fighter ids sorted by frags (desc), then deaths (asc), then id. */
   standings(sys: CombatSystem): number[] {
     const ids = sys.fighters.map((f) => f.id);
+    const pts = this.mode === 'koth' ? this.objective?.points : undefined;
     ids.sort((x, y) => {
       const a = sys.fighters[x]!;
       const b = sys.fighters[y]!;
+      if (pts) {
+        const d = Math.floor(pts[y]!) - Math.floor(pts[x]!);
+        if (d) return d;
+      }
       return b.frags - a.frags || a.deaths - b.deaths || a.id - b.id;
     });
     return ids;
@@ -244,7 +259,8 @@ export class Match {
     const h = this.t.hype;
     const v = sys.fighters[victim]!;
     const k = killer >= 0 ? sys.fighters[killer]! : null;
-    if (this.team) {
+    // Team Frenzy scores frags; Core Heist scores captures (objectives.ts).
+    if (this.team && this.mode === 'team') {
       if (k && k !== v) {
         if (k.team !== v.team) this.teamScores[k.team]! += 1;
         else this.teamScores[k.team]! -= 1;

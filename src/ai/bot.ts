@@ -113,7 +113,7 @@ const DEG = Math.PI / 180;
 const DECIDE_EVERY = 6; // ticks (10 Hz at 60 Hz)
 const HIST = 32; // ring buffer of target positions (0.53 s)
 
-export const Goal = { None: 0, Item: 1, Attack: 2, Retreat: 3, Perch: 4, Hunt: 5, Roam: 6 } as const;
+export const Goal = { None: 0, Item: 1, Attack: 2, Retreat: 3, Perch: 4, Hunt: 5, Roam: 6, Objective: 7 } as const;
 export type Goal = (typeof Goal)[keyof typeof Goal];
 export const GOAL_NAMES = ['none', 'item', 'attack', 'retreat', 'perch', 'hunt', 'roam'];
 
@@ -152,6 +152,9 @@ export class BotBrain {
   private navVersion: number;
   /** Gauntlet Run: where to go when there is nothing to fight (null in the arena). */
   objective: (() => number) | null = null;
+  /** Core Heist / King of the Spire: fills a nav node and a utility score (null otherwise). */
+  modeGoal: ((out: { node: number; score: number }) => void) | null = null;
+  private readonly mg = { node: -1, score: 0 };
   /** Stand-off range while holding the Last Light (blast radius plus margin). */
   private llRange = 20;
   private stuckT = 0;
@@ -1331,8 +1334,19 @@ export class BotBrain {
       }
     }
 
+    // Objective modes: the core, the base or the hill competes with everything above.
+    if (this.modeGoal) {
+      this.modeGoal(this.mg);
+      if (this.mg.node >= 0 && this.mg.score > score) {
+        score = this.mg.score;
+        goal = Goal.Objective;
+        node = this.mg.node;
+        item = -1;
+      }
+    }
+
     // Perch: snipers hold the high ground.
-    if (pers.perch > 0 && !this.objective && !(f.owned & (1 << WeaponId.LastLight)) && nav.perches.length && !hurt) {
+    if (pers.perch > 0 && !this.objective && goal !== Goal.Objective && !(f.owned & (1 << WeaponId.LastLight)) && nav.perches.length && !hurt) {
       const sc = 0.15 + pers.perch * 0.45;
       if (sc > score) {
         score = sc;
@@ -1368,7 +1382,8 @@ export class BotBrain {
     this.goalScore = score;
     this.goalItem = item;
     // Re-path when the goal node moved, or the path ran out; attack/hunt refresh each second.
-    const refresh = (goal === Goal.Attack || goal === Goal.Hunt) && this.pathAge > 1;
+    // Moving targets (fighters, a carried core) refresh each second.
+    const refresh = (goal === Goal.Attack || goal === Goal.Hunt || goal === Goal.Objective) && this.pathAge > 1;
     if (node !== this.goalNode || pathDone || refresh) {
       this.goalNode = node;
       if (node === from) {

@@ -25,7 +25,7 @@ import { CellGrid, planSpaces, reserveSpaces, routeAll } from './route';
 import { bucketSample, blockLine, cellKey, landmarkCrown, landmarkSites, segmentHitsBox, standSamples, type Box3, type SamplePoint, type BlockedCache, checkSightlines, landmarkVisibility, placeLandmark } from './sightlines';
 import { buildConnector, buildSpace, type BuildCtx } from './spaces';
 import { THEMES } from './themes';
-import { CELL, GenError, NavEdgeKind, SpaceType, STOREY, type GeneratedMap, type GenStats, type ModeId, type ThemeId } from './types';
+import { CELL, GenError, NavEdgeKind, SpaceType, STOREY, type GeneratedMap, type GenStats, type ModeId, type ThemeId, isTeamMode } from './types';
 
 export interface GenOptions {
   mode?: ModeId;
@@ -345,7 +345,7 @@ export function attemptGenerate(seed: string, attempt: number, opts: GenOptions,
       regions: b.regions,
       rules,
       rng: root.stream('items'),
-      team: mode === 'team',
+      team: isTeamMode(mode),
       spawnSpaces: gauntlet && spine0 ? [spine0.id] : undefined,
       fairness: cfg.spawnFairness,
     });

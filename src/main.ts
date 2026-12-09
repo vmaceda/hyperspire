@@ -13,6 +13,7 @@ import { Music } from './audio/music';
 import { remixRunTunables } from './game/remix';
 import { gauntletTunables } from './game/gauntlet/run';
 import { GauntletView } from './render/gauntletView';
+import { ObjectiveView } from './render/objectiveView';
 import { GauntletHud } from './ui/gauntletHud';
 import { Leaderboard } from './game/gauntlet/leaderboard';
 import './style.css';
@@ -43,7 +44,7 @@ import { ThemeView } from './render/themeView';
 import { generateInWorker } from './world/gen/client';
 import { genTunables } from './world/gen/config';
 import { LAB_PALETTE, THEMES, type ThemePalette } from './world/gen/themes';
-import type { GeneratedMap, ModeId, ThemeId } from './world/gen/types';
+import { isTeamMode, MODES, type GeneratedMap, type ModeId, type ThemeId } from './world/gen/types';
 import type { LevelDef } from './world/level';
 import { dailySeed, normalizeSeed, randomSeed } from './core/seed';
 import { mapUrl, rememberSeed, SeedScreen, type MapChoice } from './ui/seedScreen';
@@ -122,6 +123,7 @@ let sim!: GameSim;
 let levelView!: LevelView;
 let themeView: ThemeView | null = null;
 let gauntletView: GauntletView | null = null;
+let objectiveView: ObjectiveView | null = null;
 /** Daily Seed board (local) and whether the current run has been recorded. */
 const leaderboard = new Leaderboard(profileStore.boardStorage());
 let runRecorded = false;
@@ -150,7 +152,6 @@ let hitstopT = 0;
 let shake = 0;
 let spawnIndex = 0;
 let mapReady = false;
-const MODES: ModeId[] = ['duel', 'frenzy', 'team', 'gauntlet'];
 const THEME_IDS = Object.keys(THEMES) as ThemeId[];
 const modeParam = params.get('mode') as ModeId | null;
 // ?bots=N&tier=T override the bot count and skill tier (also in the debug panel).
@@ -637,7 +638,7 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     ? {
         spawns: map.spawns,
         items: map.items,
-        team: map.blueprint.mode === 'team',
+        team: isTeamMode(map.blueprint.mode),
         combatTunables,
         bots: botTunables,
         match: matchTunables,
@@ -672,6 +673,15 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
   if (sim.gauntlet) {
     gauntletView = new GauntletView(sim.gauntlet);
     renderer.scene.add(gauntletView.root);
+  }
+  if (objectiveView) {
+    renderer.scene.remove(objectiveView.root);
+    objectiveView.dispose();
+    objectiveView = null;
+  }
+  if (sim.matchState?.objective) {
+    objectiveView = new ObjectiveView(sim.matchState.objective, 0);
+    renderer.scene.add(objectiveView.root);
   }
   runRecorded = false;
   matchCounted = false;
@@ -1316,6 +1326,7 @@ const driver = new FrameDriver((frameDt, now) => {
   items?.update(now / 1000);
   themeView?.update(now / 1000);
   gauntletView?.update(now / 1000, frameDt);
+  objectiveView?.update(now / 1000);
   const run = sim.gauntlet;
   if (run) {
     gauntletHud.update(run);

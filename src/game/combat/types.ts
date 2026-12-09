@@ -348,6 +348,8 @@ export const CombatEventType = {
   Gauntlet: 32,
   /** Storm Spire lightning: value 0 warning ring (x,y,z, radius in x2), 1 bolt lands. */
   Lightning: 33,
+  /** Core Heist / King of the Spire: value = ObjEvent code (objectives.ts). */
+  Objective: 34,
 } as const;
 export type CombatEventType = (typeof CombatEventType)[keyof typeof CombatEventType];
 
@@ -377,6 +379,9 @@ export interface CombatEvent {
   y2: number;
   z2: number;
 }
+
+/** Team display names; colour-blind palettes rewrite them in place (ORANGE/BLUE, ...). */
+export const TEAM_NAMES = ['RED', 'BLUE'];
 
 export const ItemCode = { Weapon: 1, Health: 2, Mega: 3, Armor: 4, Ammo: 5, Powerup: 6, Crate: 7, Super: 8 } as const;
 

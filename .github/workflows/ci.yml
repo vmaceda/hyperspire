@@ -55,6 +55,8 @@ jobs:
           pnpm seeds --count 50 --mode duel
           pnpm seeds --count 50 --mode team
           pnpm seeds --count 50 --mode gauntlet
+          pnpm seeds --count 50 --mode heist
+          pnpm seeds --count 50 --mode koth
       - uses: actions/upload-artifact@v4
         if: always()
         with:

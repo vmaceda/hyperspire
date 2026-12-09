@@ -3,10 +3,9 @@
  * Starting a map navigates to its URL (?seed=&mode=&theme=), so every map is a link.
  */
 import { dailySeed, normalizeSeed, randomSeed } from '../core/seed';
-import type { ModeId, ThemeId } from '../world/gen/types';
+import { MODES, type ModeId, type ThemeId } from '../world/gen/types';
 
 const RECENT_KEY = 'hyperspire.recentSeeds';
-const MODES: ModeId[] = ['frenzy', 'duel', 'team', 'gauntlet'];
 const THEMES: (ThemeId | '')[] = ['', 'neon-foundry', 'orbital-cathedral', 'glacier-relay', 'storm-spire', 'flooded-server-farm', 'candy-reactor'];
 
 export interface MapChoice {

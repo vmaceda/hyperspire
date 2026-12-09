@@ -13,7 +13,23 @@ export const WALL = 0.5;
 /** Floor slabs hang below the walking surface by this much. */
 export const SLAB = 0.5;
 
-export type ModeId = 'duel' | 'frenzy' | 'team' | 'gauntlet';
+export type ModeId = 'duel' | 'frenzy' | 'team' | 'gauntlet' | 'heist' | 'koth';
+
+/** Every mode in menu order, with display names. */
+export const MODES: readonly ModeId[] = ['frenzy', 'duel', 'team', 'heist', 'koth', 'gauntlet'];
+export const MODE_NAMES: Record<ModeId, string> = {
+  frenzy: 'Frenzy',
+  duel: 'Duel',
+  team: 'Team Frenzy',
+  heist: 'Core Heist',
+  koth: 'King of the Spire',
+  gauntlet: 'Gauntlet Run',
+};
+
+/** Modes played in two teams (team spawns, team scores). */
+export function isTeamMode(mode: ModeId): boolean {
+  return mode === 'team' || mode === 'heist';
+}
 export type SizeClass = 'small' | 'medium' | 'large' | 'linear';
 export type ThemeId = 'neon-foundry' | 'orbital-cathedral' | 'glacier-relay' | 'storm-spire' | 'flooded-server-farm' | 'candy-reactor';
 

@@ -11,7 +11,7 @@ import { CROSSHAIR_SETTINGS, SETTINGS, defaultSettings, type SettingSection } fr
 import { ACHIEVEMENTS } from '../../platform/achievements';
 import { exportProfileCode, importProfileCode, type ProfileStore } from '../../platform/profile';
 import { dailySeed, normalizeSeed, randomSeed } from '../../core/seed';
-import type { ModeId, ThemeId } from '../../world/gen/types';
+import { MODES, MODE_NAMES, type ModeId, type ThemeId } from '../../world/gen/types';
 import { drawCrosshair } from '../crosshair';
 import type { MenuSystem, Row, Screen } from './menu';
 
@@ -51,8 +51,6 @@ export interface MenuContext {
   quit?: () => void;
 }
 
-const MODES: ModeId[] = ['frenzy', 'duel', 'team', 'gauntlet'];
-const MODE_NAMES: Record<ModeId, string> = { frenzy: 'Frenzy', duel: 'Duel', team: 'Team Frenzy', gauntlet: 'Gauntlet Run' };
 const THEMES: (ThemeId | '')[] = ['', 'neon-foundry', 'orbital-cathedral', 'glacier-relay', 'storm-spire', 'flooded-server-farm', 'candy-reactor'];
 const themeName = (t: string): string => (t ? t.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'From seed');
 

@@ -26,7 +26,8 @@ export interface SeatInfo {
   taunts: readonly string[];
 }
 
-export const TEAM_NAMES = ['RED', 'BLUE'];
+export { TEAM_NAMES } from '../game/combat/types';
+import { TEAM_NAMES } from '../game/combat/types';
 
 const clock = (s: number): string => {
   const t = Math.max(0, Math.ceil(s));
@@ -41,6 +42,9 @@ const ordinal = (n: number): string => {
   const v = n % 100;
   return n + (s[(v - 20) % 10] ?? s[v] ?? s[0]!);
 };
+
+/** Core status labels by CoreState (home, carried, dropped). */
+const CORE_STATE = ['CORE HOME', 'CORE TAKEN', 'CORE DROPPED'];
 
 export class CombatHud {
   readonly root: HTMLDivElement;
@@ -180,6 +184,9 @@ export class CombatHud {
       }
     }
   }
+
+  /** King of the Spire points (scoreboard column), null in other modes. */
+  private points: Float64Array | null = null;
 
   update(sys: CombatSystem, me: Fighter, dt: number, showBoard: boolean): void {
     const t = sys.t;
@@ -321,30 +328,40 @@ export class CombatHud {
 
   /** Standings table; `streak` adds the live streak column (scoreboard, not results). */
   private table(ranked: Fighter[], me: Fighter, streak: boolean): string {
+    const pts = this.points;
     const rows = ranked
       .map((f, i) => {
         const si = this.seat(f.id);
         const who = si ? `<small>${si.role} · T${si.tier}</small>` : '';
         const team = f.team >= 0 ? `<td style="color:${hex(fighterColor(f))}">${TEAM_NAMES[f.team]}</td>` : '';
-        return `<tr class="${f === me ? 'me' : ''}"><td>${i + 1}</td><td style="color:${hex(fighterColor(f))}">${f.name} ${who}</td>${team}<td>${f.frags}</td><td>${f.deaths}</td>${streak ? `<td>${f.streak}</td>` : ''}</tr>`;
+        return `<tr class="${f === me ? 'me' : ''}"><td>${i + 1}</td><td style="color:${hex(fighterColor(f))}">${f.name} ${who}</td>${team}${pts ? `<td>${Math.floor(pts[f.id]!)}</td>` : ''}<td>${f.frags}</td><td>${f.deaths}</td>${streak ? `<td>${f.streak}</td>` : ''}</tr>`;
       })
       .join('');
     const teamTh = ranked.some((f) => f.team >= 0) ? '<th>TEAM</th>' : '';
-    return `<table><tr><th></th><th>CONTESTANT</th>${teamTh}<th>FRAGS</th><th>DEATHS</th>${streak ? '<th>STREAK</th>' : ''}</tr>${rows}</table>`;
+    return `<table><tr><th></th><th>CONTESTANT</th>${teamTh}${pts ? '<th>HILL</th>' : ''}<th>FRAGS</th><th>DEATHS</th>${streak ? '<th>STREAK</th>' : ''}</tr>${rows}</table>`;
   }
 
   /** Match strip, countdown and results. Call every frame after update(). */
   updateMatch(m: Match, sys: CombatSystem, me: Fighter, dt: number): void {
     const lim = m.limits;
+    const obj = m.objective;
+    this.points = obj && obj.mode === 'koth' ? obj.points : null;
+    const goal = obj ? (obj.mode === 'heist' ? ` · FIRST TO ${obj.t.heist.captureLimit} CAPTURES` : ` · FIRST TO ${obj.t.koth.scoreLimit}`) : lim.fragLimit > 0 ? ` · FIRST TO ${lim.fragLimit}` : '';
     // ---- Clock and limit ----
     let clk: string;
     if (m.phase === MatchPhase.Warmup) clk = 'GET READY';
     else if (m.phase === MatchPhase.Over) clk = 'MATCH OVER';
-    else clk = `${lim.timeLimit > 0 ? clock(m.remaining) : clock(m.time)}${lim.fragLimit > 0 ? ` · FIRST TO ${lim.fragLimit}` : ''}`;
+    else clk = `${lim.timeLimit > 0 ? clock(m.remaining) : clock(m.time)}${goal}`;
     this.set('clock', clk, () => (this.el.clock!.textContent = clk));
-    const teams = m.team
-      ? `<span class="t0 ${me.team === 0 ? 'mine' : ''}">${TEAM_NAMES[0]} ${m.teamScores[0]}</span><span class="t1 ${me.team === 1 ? 'mine' : ''}">${m.teamScores[1]} ${TEAM_NAMES[1]}</span>`
+    const core = (t: number): string => (obj && obj.mode === 'heist' ? `<em>${CORE_STATE[obj.cores[t]!.state]}</em>` : '');
+    let teams = m.team
+      ? `<span class="t0 ${me.team === 0 ? 'mine' : ''}">${core(0)}${TEAM_NAMES[0]} ${m.teamScores[0]}</span><span class="t1 ${me.team === 1 ? 'mine' : ''}">${m.teamScores[1]} ${TEAM_NAMES[1]}${core(1)}</span>`
       : '';
+    if (obj && obj.mode === 'koth') {
+      const h = obj.holder;
+      const who = h === -2 ? 'CONTESTED' : h === -1 ? 'OPEN' : h === me.id ? 'YOURS' : sys.fighters[h]!.name.toUpperCase();
+      teams = `<span class="hill ${h === me.id ? 'mine' : ''}">HILL ${who} · YOU ${Math.floor(obj.points[me.id]!)} · MOVES ${Math.ceil(obj.moveT)}</span>`;
+    }
     this.set('teams', teams, () => (this.el.teams!.innerHTML = teams));
 
     // ---- Hype meter: fills toward a spectacle; shows the spectacle while it runs ----

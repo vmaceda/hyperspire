@@ -340,6 +340,8 @@ html, body {
 .ch-teams span { padding: 2px 10px; border-radius: 3px; background: rgba(5,6,12,.6); }
 .ch-teams .t0 { color: var(--c-team0, #ff4a5a); } .ch-teams .t1 { color: var(--c-team1, #3ab4ff); }
 .ch-teams .mine { outline: 1px solid currentColor; }
+.ch-teams em { font-style: normal; font-size: 10px; letter-spacing: .14em; margin: 0 8px; opacity: .85; }
+.ch-teams .hill { color: #ffd23a; font-size: 13px; letter-spacing: .12em; }
 .ch-hype { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 800; letter-spacing: .2em; color: #ff3af0; }
 .ch-hype .bar { width: 140px; height: 6px; background: rgba(255,255,255,.12); border-radius: 3px; overflow: hidden; }
 .ch-hype .bar div { height: 100%; background: linear-gradient(90deg, #ff3af0, #fff27a); transition: width .2s; }
