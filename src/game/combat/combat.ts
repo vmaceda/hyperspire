@@ -13,6 +13,7 @@
  *     absorbed = min(armor / breakScale, dmg * armorAbsorb)   (Gauntlet breakScale = 2)
  *     armor   -= absorbed * breakScale;  health -= dmg - absorbed
  */
+import type { LagHistory } from '../lagComp';
 import * as THREE from 'three';
 import { Action, isHeld, wasPressed, type InputFrame } from '../../input/actions';
 import { makeRayHit, type CollisionWorld, type RayHit } from '../../world/collision';
@@ -80,6 +81,10 @@ export class CombatSystem {
   rng = new Rng(1, 2, 3, 4);
   /** Mutator hooks (set by the match): extra heal per damage dealt, frag side effects. */
   vampire = 0;
+  /** Online server: hitscan lag compensation (null offline). */
+  lag: LagHistory | null = null;
+  /** Aim assist for humans on non-mouse devices. Off on the server: online clients assist their own input before sending it. */
+  assistOn = true;
   onFragHook: ((victim: Fighter, killer: Fighter | null) => void) | null = null;
   /** Gauntlet Run and other modes: extra hook after damage to non-contestant fighters. */
   onDamageHook: ((target: Fighter, attacker: number, dmg: number) => void) | null = null;
@@ -270,7 +275,7 @@ export class CombatSystem {
         this.timers(f, dt);
         continue;
       }
-      if (!f.bot && fr.device !== 'kbm') this.aimAssist(f, fr, dt);
+      if (!f.bot && fr.device !== 'kbm' && this.assistOn) this.aimAssist(f, fr, dt);
       Object.assign(f.prev, f.s);
       f.timeScale = this.timeScaleAt(f.s.x, f.s.y + 1, f.s.z, false) * (f.freezeT > 0 ? this.t.overclock.freezeScale : 1);
       this.stepping = f;
@@ -287,7 +292,10 @@ export class CombatSystem {
       if (f.s.teleported && f.s.events & (MoveEvent.Teleport | MoveEvent.BlinkTeleport)) this.telefrag(f);
       if (f.s.teleported) Object.assign(f.prev, f.s);
       f.airT = f.s.grounded ? 0 : f.airT + dt;
+      // Online: trace this player's shots against the world they saw (lagComp.ts).
+      const rewound = this.lag !== null && !f.bot && this.lag.rewind(this, f, this.tick);
       stepWeapon(this, f, fr, dt);
+      if (rewound) this.lag!.restore(this);
       this.pickups(f);
       this.timers(f, dt);
     }
@@ -414,7 +422,7 @@ export class CombatSystem {
    * scaled by `slowdown`. Pull: while the player is moving or looking, the aim drifts
    * toward that enemy at `pull` x the angular error per second (light magnetism).
    */
-  private aimAssist(f: Fighter, fr: InputFrame, dt: number): void {
+  aimAssist(f: Fighter, fr: InputFrame, dt: number): void {
     const aa = this.t.aimAssist;
     if (!aa.enabled) return;
     const eye = this.eye(f, this.aaEye);

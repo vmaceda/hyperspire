@@ -40,6 +40,15 @@ export interface Seat {
   team?: number;
 }
 
+/** A non-bot seat (online humans), or any seat of a client mirror. */
+export interface HumanSeat {
+  name: string;
+  /** 0 or 1 in team modes (ignored otherwise). */
+  team: number;
+  /** Mirror rosters only: the seat is a bot on the server. */
+  bot?: boolean;
+}
+
 export interface MatchSetup extends CombatSetup {
   combatTunables: CombatTunables;
   bots: BotTunables;
@@ -56,6 +65,16 @@ export interface MatchSetup extends CombatSetup {
   playerName?: string;
   /** Headless: no human seat; every fighter is a bot (benches and tests). */
   noPlayer?: boolean;
+  /**
+   * Online server: the human seats, fighters 0..n-1, driven by stepHumans(). Bots
+   * (seats or the seeded roster) follow them. Omitted: one local player, fighter 0.
+   */
+  humans?: HumanSeat[];
+  /**
+   * Online client: the whole roster in local id order. Every fighter is created, no
+   * bot brains run, and the state is written by snapshots (src/net/mirror.ts).
+   */
+  mirror?: HumanSeat[];
   /** Explicit line-up instead of the seeded roster. */
   seats?: Seat[];
   /** Mutator bitmask (see mutators.ts) and its tunables. */
@@ -127,7 +146,13 @@ export class GameSim {
   private readonly brainOf: number[] = [];
   private readonly frames: InputFrame[] = [];
   private readonly idle = emptyFrame();
-  private readonly lookOnly = emptyFrame();
+  /** Warmup frames per human (look only). */
+  private readonly lookOnly: InputFrame[] = [];
+  /** Human seats driven by input (fighters 0..humanCount-1). */
+  humanCount = 0;
+  /** Fighter 0 is someone's camera (a human, or the client mirror's local player). */
+  private hasMe = false;
+  private readonly one: InputFrame[] = [];
 
   constructor(
     readonly level: LevelDef,
@@ -169,16 +194,20 @@ export class GameSim {
     const itemNodes = match.items.map((it) => it.node);
     const root = new RngRoot(`${match.seed}|bots`, 1);
     const seats = match.seats ?? roster(match.seed, botCount(match), match.bots.tier, match.bots.mixedTiers, match.team);
-    if (!match.noPlayer) {
-      const me = combat.addFighter(match.playerName ?? 'YOU', match.team ? 0 : -1, false, this.player);
-      this.prev = me.prev;
-    }
-    seats.forEach((seat, i) => {
+    const humans: HumanSeat[] = match.mirror ?? match.humans ?? (match.noPlayer ? [] : [{ name: match.playerName ?? 'YOU', team: 0 }]);
+    humans.forEach((h, i) => {
+      const f = combat.addFighter(h.name, match.team ? h.team : -1, !!h.bot, i === 0 ? this.player : makePlayerState(level, tunables));
+      if (i === 0) this.prev = f.prev;
+    });
+    this.humanCount = match.mirror ? 0 : humans.length;
+    this.hasMe = humans.length > 0;
+    for (let i = 0; i < this.humanCount; i++) this.lookOnly.push(emptyFrame());
+    (match.mirror ? [] : seats).forEach((seat, i) => {
       const pers: Personality = PERSONALITIES[seat.personality]!;
-      const s = match.noPlayer && i === 0 ? this.player : makePlayerState(level, tunables);
+      const s = humans.length === 0 && i === 0 ? this.player : makePlayerState(level, tunables);
       const team = match.team ? (seat.team ?? (i + 1) % 2) : -1;
       const f = combat.addFighter(seat.name ?? pers.name, team, true, s);
-      if (match.noPlayer && i === 0) this.prev = f.prev;
+      if (humans.length === 0 && i === 0) this.prev = f.prev;
       this.brains.push(new BotBrain(f, pers, seat.tier, root.fork('bot', i), nav, match.bots, itemNodes));
       this.brainOf.push(f.id);
     });
@@ -241,10 +270,17 @@ export class GameSim {
 
   /** The local player's fighter (null in sandbox or headless matches). */
   get me(): Fighter | null {
-    return this.combat && !this.match?.noPlayer ? this.combat.fighters[0]! : null;
+    return this.combat && this.hasMe ? this.combat.fighters[0]! : null;
   }
 
   step(f: InputFrame, dt: number): void {
+    this.one[0] = f;
+    this.stepHumans(this.one, dt);
+  }
+
+  /** Advance one tick with an input frame per human seat (online server; step() for one). */
+  stepHumans(input: InputFrame[], dt: number): void {
+    const f = input[0] ?? this.idle;
     this.tick++;
     // Turbo: each tick covers more game time (the fixed tick rate is unchanged).
     if (this.mutators) dt *= this.mutators.timeScale;
@@ -259,15 +295,19 @@ export class GameSim {
         return;
       }
       const warm = m.phase === MatchPhase.Warmup;
-      if (!this.match!.noPlayer) {
-        if (this.noclip) this.frames[0] = this.idle;
+      for (let h = 0; h < this.humanCount; h++) {
+        // A seat a bot took over (online disconnect) is driven by its brain below.
+        if (this.combat!.fighters[h]!.bot) continue;
+        const fr = input[h] ?? this.idle;
+        if (h === 0 && this.noclip) this.frames[0] = this.idle;
         else if (warm) {
           // Countdown: look around, but nobody moves or shoots yet.
-          this.lookOnly.lookYaw = f.lookYaw;
-          this.lookOnly.lookPitch = f.lookPitch;
-          this.lookOnly.device = f.device;
-          this.frames[0] = this.lookOnly;
-        } else this.frames[0] = f;
+          const lo = this.lookOnly[h]!;
+          lo.lookYaw = fr.lookYaw;
+          lo.lookPitch = fr.lookPitch;
+          lo.device = fr.device;
+          this.frames[h] = lo;
+        } else this.frames[h] = fr;
       }
       for (let i = 0; i < this.brains.length; i++) {
         const fr = this.frames[this.brainOf[i]!]!;
@@ -308,6 +348,27 @@ export class GameSim {
     Object.assign(this.prev, this.player);
     this.controller.step(this.player, f, dt);
     if (this.player.teleported) Object.assign(this.prev, this.player);
+  }
+
+  /**
+   * Online: a bot brain takes over a human seat (its player left mid-match). The
+   * fighter keeps its name, team and score.
+   */
+  takeOver(id: number, tier = 4): void {
+    const c = this.combat;
+    const match = this.match;
+    if (!c || !match) return;
+    const f = c.fighters[id];
+    if (!f || f.bot) return;
+    f.bot = true;
+    const pers = PERSONALITIES[id % PERSONALITIES.length]!;
+    const root = new RngRoot(`${match.seed}|takeover`, 1);
+    const b = new BotBrain(f, pers, tier, root.fork('bot', id), this.botNav, match.bots, match.items.map((it) => it.node));
+    const obj = this.matchState?.objective;
+    const nav = this.botNav;
+    if (obj && nav) b.modeGoal = (out: ModeGoal) => obj.botGoal(c, f, (x, y, z) => nav.index.nearest(x, y, z), out);
+    this.brains.push(b);
+    this.brainOf.push(id);
   }
 
   setNoclip(on: boolean): void {

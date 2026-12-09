@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { GeneratedMap, ItemKind } from '../world/gen/types';
 import { NavEdgeKind } from '../world/gen/types';
-import { dijkstra, NavGraph } from '../world/nav/navGraph';
+import { dijkstra, type NavGraph } from '../world/nav/navGraph';
 
 const ITEM_COLORS: Record<ItemKind, number> = {
   weapon: 0xffd23a,
@@ -20,16 +20,8 @@ const ITEM_COLORS: Record<ItemKind, number> = {
 /** Nav edge colours by kind: walk, climb, drop, pad, gap, teleport. */
 const EDGE_COLORS = [0x3a6a5a, 0xffe24a, 0x3a8aff, 0x22f6ff, 0xff4af0, 0xffffff];
 
-/** Rebuild a NavGraph (with adjacency) from serialised NavData. */
-export function navFromData(map: GeneratedMap): NavGraph {
-  const g = new NavGraph();
-  g.nodes = map.nav.nodes;
-  g.nodeSpace = map.nav.nodeSpace;
-  g.edges = map.nav.edges;
-  g.cost = map.nav.cost;
-  g.finalize();
-  return g;
-}
+import { navFromData } from '../world/nav/navGraph';
+export { navFromData };
 
 export class ItemsView {
   readonly root = new THREE.Group();

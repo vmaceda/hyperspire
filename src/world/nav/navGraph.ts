@@ -397,3 +397,14 @@ export function scc(nav: NavGraph): { comp: Int32Array; sizes: number[] } {
   }
   return { comp, sizes };
 }
+
+/** Rebuild a NavGraph (with adjacency) from a generated map's serialised nav data. */
+export function navFromData(map: { nav: { nodes: number[]; nodeSpace: number[]; edges: number[]; cost: number[] } }): NavGraph {
+  const g = new NavGraph();
+  g.nodes = map.nav.nodes;
+  g.nodeSpace = map.nav.nodeSpace;
+  g.edges = map.nav.edges;
+  g.cost = map.nav.cost;
+  g.finalize();
+  return g;
+}

@@ -136,7 +136,12 @@ export class LiveRemix {
   }
 
   /** Move element i to extension k, pushing or carrying fighters as it goes. */
-  private place(i: number, k: number): void {
+  /** Online client: set an element's extension from a snapshot (geometry only, nobody is pushed). */
+  setExt(i: number, k: number): void {
+    if (this.ext[i] !== k) this.place(i, k, false);
+  }
+
+  private place(i: number, k: number, push = true): void {
     const el = this.plan.elements[i]!;
     const m = this.movers[i]!;
     const old = this.ext[i]!;
@@ -154,6 +159,7 @@ export class LiveRemix {
     m.max[1] = el.max[1] + dy;
     m.active = k > 0.001;
     const lift = m.max[1] - oldTop;
+    if (!push) return;
     const r = 0.45;
     for (const f of this.sys.fighters) {
       if (!f.alive) continue;
