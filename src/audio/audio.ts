@@ -62,7 +62,25 @@ export class AudioEngine {
       buf.copyToChannel(new Float32Array(data), 0);
       this.buffers.set(name, buf);
     }
+    if (typeof fetch !== 'undefined') void this.loadExternalSfx(ctx);
     return true;
+  }
+
+  private async loadExternalSfx(ctx: AudioContext): Promise<void> {
+    const names = Object.keys(PRESETS);
+    await Promise.all(
+      names.map(async (name) => {
+        try {
+          const res = await fetch(`./assets/audio/${name}.wav`);
+          if (!res.ok) return;
+          const arr = await res.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arr);
+          this.buffers.set(name, decoded);
+        } catch {
+          /* keep synth.ts fallback buffer */
+        }
+      }),
+    );
   }
 
   get running(): boolean {

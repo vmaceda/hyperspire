@@ -32,6 +32,7 @@ import { movementTunables } from './game/movement/tunables';
 import { ReplayPlayer, ReplayRecorder, type Replay } from './game/replay';
 import { MOVEMENT_LAB } from './world/maps/movementLab';
 import { Renderer, type CameraPose } from './render/renderer';
+import { loadLighting } from './render/blenderAssets';
 import { LevelView } from './render/levelView';
 import { BUDGETS, detectPlatform } from './platform/platform';
 import { PerfOverlay } from './ui/perfOverlay';
@@ -978,6 +979,10 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
   }
   renderer.scene.background = new THREE.Color(palette.sky);
   if (renderer.scene.fog instanceof THREE.FogExp2) renderer.scene.fog.color.setHex(palette.fog);
+  void loadLighting().then((all) => {
+    const key = map?.blueprint.theme ?? 'movement-lab';
+    if (all?.[key]) renderer.applyLighting(all[key]);
+  });
   currentMap = map;
   spawnIndex = 0;
   hud.setMap(label);

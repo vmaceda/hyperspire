@@ -11,6 +11,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import type { QualityTier, RenderTunables } from '../core/config';
+import type { ThemeLighting } from './blenderAssets';
 
 export interface CameraPose {
   x: number;
@@ -38,6 +39,8 @@ export class Renderer {
   private height = 1;
   private appliedKey = '';
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private hemi: THREE.HemisphereLight | null = null;
+  private sun: THREE.DirectionalLight | null = null;
   contextLost = false;
   onContextLost?: () => void;
   onContextRestored?: () => void;
@@ -148,10 +151,28 @@ export class Renderer {
   setupEnvironment(): void {
     this.scene.background = new THREE.Color(0x05060c);
     this.scene.fog = new THREE.FogExp2(0x070914, 0.008);
-    this.scene.add(new THREE.HemisphereLight(0x8fb4ff, 0x1a1024, 0.9));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-    sun.position.set(30, 60, 20);
-    this.scene.add(sun);
+    this.hemi = new THREE.HemisphereLight(0x8fb4ff, 0x1a1024, 0.9);
+    this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffffff, 1.4);
+    this.sun.position.set(30, 60, 20);
+    this.scene.add(this.sun);
+  }
+
+  /** Apply calibrated theme lighting & bloom preset exported from Blender. */
+  applyLighting(p: ThemeLighting): void {
+    this.scene.background = new THREE.Color(p.sky);
+    this.scene.fog = new THREE.FogExp2(p.fog, p.fogDensity);
+    if (this.hemi) {
+      this.hemi.color.setHex(p.hemiSky);
+      this.hemi.groundColor.setHex(p.hemiGround);
+      this.hemi.intensity = p.hemiInt;
+    }
+    if (this.sun) {
+      this.sun.color.setHex(p.sunColor);
+      this.sun.intensity = p.sunInt;
+    }
+    this.bloom.threshold = p.bloomThreshold;
+    this.gl.toneMappingExposure = p.exposure;
   }
 
   /**

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WEAPON_IDS, WEAPON_INFO, WeaponId } from '../game/combat/config';
 import type { Fighter } from '../game/combat/types';
+import { cloneAsset, loadModel } from './blenderAssets';
 
 const box = (w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
 const cyl = (r: number, len: number, x: number, y: number, z: number): THREE.BufferGeometry => new THREE.CylinderGeometry(r, r, len, 10).rotateX(Math.PI / 2).translate(x, y, z);
@@ -97,6 +98,9 @@ interface Model {
   root: THREE.Group;
   glow: THREE.MeshBasicMaterial;
   twin?: THREE.Group;
+  mixer?: THREE.AnimationMixer;
+  clips?: Map<string, THREE.AnimationClip>;
+  glowMats?: THREE.MeshStandardMaterial[];
 }
 
 export class ViewModel {
@@ -137,6 +141,31 @@ export class ViewModel {
       root.visible = false;
       this.root.add(root);
       this.models.set(w, m);
+      void loadModel(`weapon_${w}`).then((asset) => {
+        if (!asset) return;
+        const c = cloneAsset(asset);
+        const glowMats: THREE.MeshStandardMaterial[] = [];
+        c.scene.traverse((o) => {
+          const ms = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (ms && ms.name.startsWith('Glow_')) glowMats.push(ms);
+        });
+        while (root.children.length > (m.twin ? 1 : 0)) {
+          const ch = root.children[0]!;
+          if (ch === m.twin) break;
+          root.remove(ch);
+        }
+        root.add(c.scene);
+        m.mixer = c.mixer;
+        m.clips = c.clips;
+        m.glowMats = glowMats;
+        const idle = c.clips.get('idle');
+        if (idle) c.mixer.clipAction(idle).play();
+        if (m.twin) {
+          const c2 = cloneAsset(asset);
+          m.twin.clear();
+          m.twin.add(c2.scene);
+        }
+      });
     }
     this.root.traverse((o) => (o.frustumCulled = false));
   }
@@ -144,6 +173,13 @@ export class ViewModel {
   /** Muzzle kick (called on the player's own Shot events). */
   kick(amount: number): void {
     this.recoil = Math.min(1, this.recoil + amount);
+    const m = this.models.get(this.current);
+    const fire = m?.clips?.get('fire');
+    if (m?.mixer && fire) {
+      const act = m.mixer.clipAction(fire);
+      act.setLoop(THREE.LoopOnce, 1);
+      act.reset().play();
+    }
   }
 
   update(f: Fighter, dt: number, time: number, reducedMotion: boolean): void {
@@ -152,6 +188,13 @@ export class ViewModel {
       if (this.current >= 0) this.models.get(this.current)!.root.visible = false;
       this.current = want;
       this.raise = 1;
+      const nm = this.models.get(want);
+      const rClip = nm?.clips?.get('raise');
+      if (nm?.mixer && rClip) {
+        const act = nm.mixer.clipAction(rClip);
+        act.setLoop(THREE.LoopOnce, 1);
+        act.reset().play();
+      }
     }
     if (want < 0) return;
     const m = this.models.get(want);
@@ -189,5 +232,12 @@ export class ViewModel {
     if (f.modT > 0 && f.modWeapon === want) base.lerp(this.tmp2.set(0x3affb0), 0.35 + 0.35 * Math.sin(time * 6));
     if (f.fury > 0) base.lerp(this.fury, 0.5 + 0.5 * Math.sin(time * 10));
     m.glow.color.copy(base).multiplyScalar(gain);
+    if (m.glowMats) {
+      for (const gm of m.glowMats) {
+        gm.emissive.copy(base);
+        gm.emissiveIntensity = 2.5 * gain;
+      }
+    }
+    if (m.mixer && !reducedMotion) m.mixer.update(dt);
   }
 }

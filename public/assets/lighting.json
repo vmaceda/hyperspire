@@ -1,0 +1,93 @@
+{
+  "neon-foundry": {
+    "sky": 1181701,
+    "fog": 1707272,
+    "fogDensity": 0.0085,
+    "hemiSky": 16757642,
+    "hemiGround": 2363400,
+    "hemiInt": 0.95,
+    "sunColor": 16765608,
+    "sunInt": 1.55,
+    "bloomStrength": 0.55,
+    "bloomThreshold": 0.8,
+    "exposure": 1.05
+  },
+  "orbital-cathedral": {
+    "sky": 328719,
+    "fog": 789020,
+    "fogDensity": 0.0075,
+    "hemiSky": 11050239,
+    "hemiGround": 1577004,
+    "hemiInt": 0.9,
+    "sunColor": 14866687,
+    "sunInt": 1.4,
+    "bloomStrength": 0.6,
+    "bloomThreshold": 0.82,
+    "exposure": 1.05
+  },
+  "glacier-relay": {
+    "sky": 330256,
+    "fog": 660508,
+    "fogDensity": 0.007,
+    "hemiSky": 10479871,
+    "hemiGround": 1057326,
+    "hemiInt": 1.05,
+    "sunColor": 15268863,
+    "sunInt": 1.5,
+    "bloomStrength": 0.45,
+    "bloomThreshold": 0.85,
+    "exposure": 1.0
+  },
+  "storm-spire": {
+    "sky": 395278,
+    "fog": 790552,
+    "fogDensity": 0.009,
+    "hemiSky": 10138840,
+    "hemiGround": 1316898,
+    "hemiInt": 0.85,
+    "sunColor": 16773296,
+    "sunInt": 1.45,
+    "bloomStrength": 0.55,
+    "bloomThreshold": 0.8,
+    "exposure": 1.02
+  },
+  "flooded-server-farm": {
+    "sky": 198662,
+    "fog": 397840,
+    "fogDensity": 0.008,
+    "hemiSky": 8060864,
+    "hemiGround": 662552,
+    "hemiInt": 0.9,
+    "sunColor": 13172712,
+    "sunInt": 1.35,
+    "bloomStrength": 0.58,
+    "bloomThreshold": 0.8,
+    "exposure": 1.02
+  },
+  "candy-reactor": {
+    "sky": 918798,
+    "fog": 1575448,
+    "fogDensity": 0.0075,
+    "hemiSky": 16756970,
+    "hemiGround": 2494504,
+    "hemiInt": 1.0,
+    "sunColor": 16773840,
+    "sunInt": 1.45,
+    "bloomStrength": 0.62,
+    "bloomThreshold": 0.82,
+    "exposure": 1.05
+  },
+  "movement-lab": {
+    "sky": 329228,
+    "fog": 461076,
+    "fogDensity": 0.008,
+    "hemiSky": 9417983,
+    "hemiGround": 1708068,
+    "hemiInt": 0.9,
+    "sunColor": 16777215,
+    "sunInt": 1.4,
+    "bloomStrength": 0.45,
+    "bloomThreshold": 0.85,
+    "exposure": 1.0
+  }
+}

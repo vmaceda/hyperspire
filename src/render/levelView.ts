@@ -10,6 +10,7 @@ import { sampleArc, solveLaunch, type Launch } from '../game/movement/traversal'
 import type { PlayerState } from '../game/movement/player';
 import type { ThemePalette } from '../world/gen/themes';
 import type { MeshChunk } from './mapMesh';
+import { cloneAsset, loadModel } from './blenderAssets';
 
 const WHITE = 0xffffff;
 
@@ -64,6 +65,28 @@ export class LevelView {
     }
     for (const c of this.chunkMeshes) c.delay /= far;
     const CYAN = palette.line;
+    void loadModel('arena_jumppad').then((asset) => {
+      if (!asset) return;
+      for (const m of this.pads) {
+        const c = cloneAsset(asset);
+        c.scene.position.y = -0.06;
+        m.add(c.scene);
+      }
+    });
+    void loadModel('arena_boostring').then((asset) => {
+      if (!asset) return;
+      for (const m of this.rings) {
+        const c = cloneAsset(asset);
+        m.add(c.scene);
+      }
+    });
+    void loadModel('arena_anchor').then((asset) => {
+      if (!asset) return;
+      for (const m of this.anchors) {
+        const c = cloneAsset(asset);
+        m.add(c.scene);
+      }
+    });
 
     const padMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: CYAN, emissiveIntensity: 1.8 });
     const padGeo = new THREE.CylinderGeometry(PAD_RADIUS, PAD_RADIUS * 1.08, 0.12, 24);

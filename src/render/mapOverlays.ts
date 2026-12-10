@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { GeneratedMap, ItemKind } from '../world/gen/types';
 import { NavEdgeKind } from '../world/gen/types';
 import { dijkstra, type NavGraph } from '../world/nav/navGraph';
+import { cloneAsset, loadModel } from './blenderAssets';
 
 const ITEM_COLORS: Record<ItemKind, number> = {
   weapon: 0xffd23a,
@@ -94,6 +95,19 @@ export class ItemsView {
     crown.userData.crown = true;
     this.root.add(crown);
     this.spinners.push(crown);
+    void loadModel('arena_crown').then((asset) => {
+      if (!asset) return;
+      const c = cloneAsset(asset);
+      crown.add(c.scene);
+    });
+    void loadModel('arena_pedestal').then((asset) => {
+      if (!asset) return;
+      for (const it of map.items) {
+        const c = cloneAsset(asset);
+        c.scene.position.set(it.pos[0], it.pos[1], it.pos[2]);
+        this.root.add(c.scene);
+      }
+    });
   }
 
   /** Number of map items; meshes past this index are Supply Drop items. */

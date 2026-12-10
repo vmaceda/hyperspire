@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CombatSystem } from '../game/combat/combat';
 import { WEAPON_INFO, WeaponId } from '../game/combat/config';
 import { AreaKind, CombatEventType as E, ProjKind, type CombatEvent, type Fighter } from '../game/combat/types';
+import { cloneAsset, loadModel } from './blenderAssets';
 
 const PROJ_KINDS = [ProjKind.Bolt, ProjKind.Saw, ProjKind.Orb, ProjKind.Shard, ProjKind.Knot, ProjKind.Rocket, ProjKind.Grenade, ProjKind.Warhead] as const;
 const MAX_RINGS = 24;
@@ -115,6 +116,13 @@ interface FighterVis {
   /** High-contrast outline: an inverted hull, back faces only, slightly larger. */
   outline: THREE.Mesh;
   stepT: number;
+  rig?: {
+    scene: THREE.Object3D;
+    mixer: THREE.AnimationMixer;
+    clips: Map<string, THREE.AnimationClip>;
+    active: string;
+    glowMats: THREE.MeshStandardMaterial[];
+  };
 }
 
 /** Expanding shockwave ring (Drop Cannon blasts, knot collapses, dome openings). */
@@ -315,6 +323,36 @@ export class CombatView {
     v.bodyMat.emissiveIntensity = kind === 6 ? 0.1 : 0.3;
     v.body.rotation.y = 0;
     v.enemy = kind;
+    if (v.rig) {
+      v.root.remove(v.rig.scene);
+      v.rig.mixer.stopAllAction();
+      v.rig = undefined;
+      v.body.visible = true;
+      v.glow.visible = true;
+    }
+    this.attachRig(v, kind);
+  }
+
+  private attachRig(v: FighterVis, kind: number): void {
+    const modelName = kind >= 0 ? `enemy_${kind}` : 'fighter_contestant';
+    void loadModel(modelName).then((asset) => {
+      if (!asset || v.enemy !== kind) return;
+      const c = cloneAsset(asset);
+      const glowMats: THREE.MeshStandardMaterial[] = [];
+      c.scene.traverse((o) => {
+        const ms = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (ms && (ms.name.startsWith('Visor') || ms.name.endsWith('Glow'))) glowMats.push(ms);
+      });
+      v.root.add(c.scene);
+      v.body.visible = false;
+      v.glow.visible = false;
+      v.rig = { scene: c.scene, mixer: c.mixer, clips: c.clips, active: '', glowMats };
+      const idle = c.clips.get('idle');
+      if (idle) {
+        c.mixer.clipAction(idle).play();
+        v.rig.active = 'idle';
+      }
+    });
   }
 
   private makeFighter(f: Fighter): FighterVis {
@@ -348,7 +386,9 @@ export class CombatView {
     const echo = new THREE.Mesh(this.bodyGeo, echoMat);
     echo.visible = false;
     this.root.add(echo);
-    return { enemy: f.enemy, root, body, glow, bodyMat, glowMat, mark, shield, echo, outline, stepT: 0 };
+    const v: FighterVis = { enemy: f.enemy, root, body, glow, bodyMat, glowMat, mark, shield, echo, outline, stepT: 0 };
+    this.attachRig(v, f.enemy);
+    return v;
   }
 
   /** Feed one combat event (call for every event after each sim step). */
@@ -370,9 +410,17 @@ export class CombatView {
       case E.Hit:
         if (e.a >= 0) this.burst(e.x, e.y, e.z, 0xff3a3a, 4, 3);
         break;
-      case E.Shot:
+      case E.Shot: {
         if (e.weapon !== WeaponId.Gauntlet && e.value !== -1) this.flash(e.x, e.y, e.z, info?.color ?? 0xffffff);
+        const fv = e.a >= 0 ? this.vis[e.a] : undefined;
+        const fClip = fv?.rig?.clips.get('fire');
+        if (fv?.rig && fClip) {
+          const act = fv.rig.mixer.clipAction(fClip);
+          act.setLoop(THREE.LoopOnce, 1);
+          act.reset().play();
+        }
         break;
+      }
       case E.Frag:
         this.shatter(this.sys.fighters[e.b]!);
         break;
@@ -554,6 +602,16 @@ export class CombatView {
           v.body.rotation.y = time * 6;
         }
         v.glowMat.color.set(f.charge >= 0 && Math.sin(time * 30) > 0 ? 0xffffff : enemyGlow(v.enemy));
+        if (v.rig) {
+          for (const gm of v.rig.glowMats) gm.emissive.copy(v.glowMat.color);
+          const want = Math.hypot(s.vx, s.vz) > 0.5 && v.rig.clips.has('run') ? 'run' : 'idle';
+          if (want !== v.rig.active && v.rig.clips.has(want)) {
+            if (v.rig.active && v.rig.clips.has(v.rig.active)) v.rig.mixer.clipAction(v.rig.clips.get(v.rig.active)!).fadeOut(0.15);
+            v.rig.mixer.clipAction(v.rig.clips.get(want)!).reset().fadeIn(0.15).play();
+            v.rig.active = want;
+          }
+          v.rig.mixer.update(dt);
+        }
         v.mark.visible = f.markT > 0 && f.markBy === this.viewer;
         continue;
       }
@@ -569,6 +627,16 @@ export class CombatView {
       if (f.shield) v.shield.rotation.z = time * 25;
       // Footsteps: every ~0.34 s while running on the ground.
       const speed = Math.hypot(s.vx, s.vz);
+      if (v.rig) {
+        for (const gm of v.rig.glowMats) gm.emissive.copy(v.glowMat.color);
+        const want = !s.grounded && v.rig.clips.has('jump') ? 'jump' : speed > 0.5 && v.rig.clips.has('run') ? 'run' : 'idle';
+        if (want !== v.rig.active && v.rig.clips.has(want)) {
+          if (v.rig.active && v.rig.clips.has(v.rig.active)) v.rig.mixer.clipAction(v.rig.clips.get(v.rig.active)!).fadeOut(0.12);
+          v.rig.mixer.clipAction(v.rig.clips.get(want)!).reset().fadeIn(0.12).play();
+          v.rig.active = want;
+        }
+        v.rig.mixer.update(dt);
+      }
       if (s.grounded && speed > 3 && !cloak) {
         v.stepT -= dt * (speed / 9);
         if (v.stepT <= 0) {
