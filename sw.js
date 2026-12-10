@@ -8,9 +8,9 @@
  * - Everything else under our scope: cache first (build files are content-hashed).
  * - Activate: drop caches from older builds.
  */
-const VERSION = '590b03a5';
+const VERSION = '3fcf51e4';
 const CACHE = `hyperspire-${VERSION}`;
-const FILES = ["./","index.html","manifest.webmanifest","favicon.svg","icons/icon-192.png","icons/icon-512.png","icons/maskable-192.png","icons/maskable-512.png","icons/apple-touch-icon.png","assets/index-BT0stKvK.js","assets/index-BOz83fLf.css","assets/worker-C7mZspgv.js"];
+const FILES = ["./","index.html","manifest.webmanifest","favicon.svg","icons/icon-192.png","icons/icon-512.png","icons/maskable-192.png","icons/maskable-512.png","icons/apple-touch-icon.png","assets/index-BPh5ZcBG.js","assets/debug-gui-BXMV4iHi.js","assets/three-DSHsLUTn.js","assets/index-BOz83fLf.css","assets/worker-C7mZspgv.js"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
