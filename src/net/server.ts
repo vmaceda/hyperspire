@@ -398,7 +398,8 @@ export class Room {
 
   control(p: Peer, m: ClientMsg): void {
     if (m.t === 'vote' && this.phase !== 'match') {
-      p.vote = m.option >= 0 && m.option < this.options.length ? m.option : -1;
+      const opt = typeof m.option === 'number' && Number.isInteger(m.option) ? m.option : -1;
+      p.vote = opt >= 0 && opt < this.options.length ? opt : -1;
       this.broadcast();
     } else if (m.t === 'ready' && this.phase !== 'match') {
       p.ready = !!m.ready;
@@ -540,8 +541,9 @@ export class GameServer {
         p.send({ t: 'welcome', id: p.id, proto: PROTO_VERSION, gen: GENERATOR_VERSION });
         return;
       case 'ping':
+        if (typeof m.c !== 'number' || !Number.isFinite(m.c)) return;
         p.send({ t: 'pong', c: m.c });
-        if (typeof (m as { rtt?: number }).rtt === 'number') p.ping = Math.round((m as { rtt?: number }).rtt!);
+        if (typeof (m as { rtt?: number }).rtt === 'number' && Number.isFinite((m as { rtt?: number }).rtt)) p.ping = Math.round((m as { rtt?: number }).rtt!);
         return;
       default:
         break;
@@ -559,8 +561,8 @@ export class GameServer {
         if (!p.room) this.createRoom().join(p);
         return;
       case 'join': {
-        if (p.room) return;
-        const room = this.rooms.get(String(m.code).toUpperCase());
+        if (p.room || typeof m.code !== 'string') return;
+        const room = this.rooms.get(m.code.toUpperCase());
         if (!room) p.send({ t: 'error', msg: 'No room with that code.' });
         else if (room.full) p.send({ t: 'error', msg: 'That room is full.' });
         else room.join(p);

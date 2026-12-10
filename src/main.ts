@@ -89,6 +89,7 @@ import { copyFrame } from './input/actions';
 import { MODE_NAMES } from './world/gen/types';
 
 const app = document.getElementById('app')!;
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 const platform = detectPlatform();
 const params = new URLSearchParams(location.search);
 /** Boot clock for the Quick Play timing (ms since navigation start). */
@@ -120,7 +121,17 @@ const progress = new Progress(prof().stats, achievements);
 const qualityParam = params.get('quality');
 const qualityOverride: QualityTier | null = qualityParam === 'low' || qualityParam === 'medium' || qualityParam === 'high' ? qualityParam : null;
 if (qualityOverride) config.render.quality = qualityOverride;
-const renderer = new Renderer(app, config.render);
+let renderer!: Renderer;
+try {
+  renderer = new Renderer(app, config.render);
+} catch {
+  const err = document.createElement('div');
+  err.className = 'loading';
+  err.style.display = 'flex';
+  err.innerHTML = 'WEBGL2 REQUIRED<small>HYPERSPIRE needs WebGL2 and hardware acceleration enabled in your browser.</small>';
+  app.appendChild(err);
+  throw new Error('WebGL2 unavailable');
+}
 renderer.setupEnvironment();
 
 // ---- Simulation --------------------------------------------------------------------
@@ -648,7 +659,7 @@ async function loadOnline(c: NetClient, st: MatchStart): Promise<void> {
   const seq = ++loadSeq;
   mapReady = false;
   loading.style.display = 'flex';
-  loading.innerHTML = `JOINING MATCH<small>${st.seed} · ${MODE_NAMES[st.mode].toUpperCase()}</small>`;
+  loading.innerHTML = `JOINING MATCH<small>${esc(st.seed)} · ${MODE_NAMES[st.mode].toUpperCase()}</small>`;
   if (st.gen !== GENERATOR_VERSION) {
     loading.innerHTML = `VERSION MISMATCH<small>The server builds arenas with generator v${st.gen}; this build has v${GENERATOR_VERSION}. Update the game.</small>`;
     c.leave();
@@ -675,7 +686,7 @@ async function loadOnline(c: NetClient, st: MatchStart): Promise<void> {
     if (menus.open) menus.close();
   } catch (e) {
     if (seq !== loadSeq) return;
-    loading.innerHTML = `GENERATION FAILED<small>${e instanceof Error ? e.message : String(e)}</small>`;
+    loading.innerHTML = `GENERATION FAILED<small>${esc(e instanceof Error ? e.message : String(e))}</small>`;
     c.leave();
     setTimeout(() => (loading.style.display = 'none'), 2500);
   }
@@ -769,10 +780,27 @@ document.addEventListener('pointerlockchange', () => {
   if (!document.pointerLockElement && !suppressUnlockPause && sim?.combat && mapReady && !menus.open) openPause();
   if (document.pointerLockElement) suppressUnlockPause = false;
 });
+let wasAudioRunning = false;
+const onHide = (): void => {
+  if (sim?.combat && !menus.open) openPause();
+  void profileStore.flush();
+  wasAudioRunning = audio.running;
+  audio.suspend();
+  driver.stop();
+  renderer.releaseBackgroundMemory();
+};
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && sim?.combat && !menus.open) openPause();
-  if (document.hidden) void profileStore.flush();
+  if (document.hidden) onHide();
+  else {
+    if (wasAudioRunning) audio.resume();
+    if (!renderer.contextLost) driver.start();
+  }
 });
+window.addEventListener('pagehide', onHide);
+renderer.onContextLost = () => driver.stop();
+renderer.onContextRestored = () => {
+  if (!document.hidden) driver.start();
+};
 
 // ---- Dynamic resolution, thermal step-down, first-run benchmark ----------------------
 const budget = BUDGETS[platform.id];
@@ -843,8 +871,14 @@ function applyLevel(level: LevelDef, chunks: MeshChunk[], palette: ThemePalette,
     renderer.scene.remove(levelView.root);
     levelView.dispose();
   }
-  if (items) renderer.scene.remove(items.root);
-  if (overlays) renderer.scene.remove(overlays.root);
+  if (items) {
+    renderer.scene.remove(items.root);
+    items.dispose();
+  }
+  if (overlays) {
+    renderer.scene.remove(overlays.root);
+    overlays.dispose();
+  }
   if (combatView) {
     renderer.scene.remove(combatView.root);
     combatView.dispose();
@@ -1299,7 +1333,7 @@ async function loadMap(c: MapChoice, push = true): Promise<void> {
   choice = c;
   mapReady = false;
   loading.style.display = 'flex';
-  loading.innerHTML = `GENERATING<small>${c.seed} · ${c.mode.toUpperCase()}</small>`;
+  loading.innerHTML = `GENERATING<small>${esc(c.seed)} · ${c.mode.toUpperCase()}</small>`;
   if (push) history.replaceState(null, '', mapUrl(c));
   try {
     const r = await generateInWorker(c.seed, c.mode, c.theme, structuredClone(genTunables));
@@ -1314,7 +1348,7 @@ async function loadMap(c: MapChoice, push = true): Promise<void> {
     mapReady = true;
   } catch (e) {
     if (seq !== loadSeq) return;
-    loading.innerHTML = `GENERATION FAILED<small>${e instanceof Error ? e.message : String(e)} · loading MOVEMENT LAB</small>`;
+    loading.innerHTML = `GENERATION FAILED<small>${esc(e instanceof Error ? e.message : String(e))} · loading MOVEMENT LAB</small>`;
     loadLab();
     setTimeout(() => (loading.style.display = 'none'), 2500);
   }

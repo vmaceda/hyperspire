@@ -32,7 +32,15 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: true,
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 800,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/three') || id.includes('node_modules/three-mesh-bvh')) return 'three';
+          if (id.includes('node_modules/lil-gui')) return 'debug-gui';
+        },
+      },
+    },
   },
   plugins: [serviceWorker()],
   worker: { format: 'es' },

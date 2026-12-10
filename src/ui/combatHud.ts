@@ -29,6 +29,8 @@ export interface SeatInfo {
 export { TEAM_NAMES } from '../game/combat/types';
 import { TEAM_NAMES } from '../game/combat/types';
 
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
 const clock = (s: number): string => {
   const t = Math.max(0, Math.ceil(s));
   return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
@@ -154,7 +156,7 @@ export class CombatHud {
       const f = sys.fighters[e.a];
       const line = f ? this.seat(f.id)?.taunts[e.value] : undefined;
       if (f && line) {
-        this.feed.unshift({ html: `<div class="taunt"><span style="color:${hex(fighterColor(f))}">${f.name}</span> “${line}”</div>`, t: 4 });
+        this.feed.unshift({ html: `<div class="taunt"><span style="color:${hex(fighterColor(f))}">${esc(f.name)}</span> “${esc(line)}”</div>`, t: 4 });
         if (this.feed.length > 5) this.feed.length = 5;
         this.last.feed = '';
       }
@@ -164,7 +166,7 @@ export class CombatHud {
     } else if (e.type === E.Frag) {
       const k = e.a >= 0 ? sys.fighters[e.a]! : null;
       const v = sys.fighters[e.b]!;
-      const name = (f: Fighter): string => `<span style="color:${hex(fighterColor(f))}">${f.id === me ? 'YOU' : f.name}</span>`;
+      const name = (f: Fighter): string => `<span style="color:${hex(fighterColor(f))}">${f.id === me ? 'YOU' : esc(f.name)}</span>`;
       let how = WEAPON_INFO[e.weapon]?.icon ?? '';
       if (e.flags & EventFlag.Telefrag) how = 'TELEFRAG';
       else if (e.flags & EventFlag.Env) how = k && k !== v ? 'KNOCK-OFF' : 'FELL';
@@ -285,7 +287,7 @@ export class CombatHud {
     const ranked = sys.fighters.slice().sort((a, b) => b.frags - a.frags || a.deaths - b.deaths || a.id - b.id);
     const rank = ranked.indexOf(me) + 1;
     const lead = ranked[0]!;
-    const score = `<b>${me.frags}</b> FRAGS · ${ordinal(rank)} of ${sys.fighters.length}${lead !== me ? ` · <span style="color:${hex(fighterColor(lead))}">${lead.name}</span> ${lead.frags}` : ' · LEADING'}`;
+    const score = `<b>${me.frags}</b> FRAGS · ${ordinal(rank)} of ${sys.fighters.length}${lead !== me ? ` · <span style="color:${hex(fighterColor(lead))}">${esc(lead.name)}</span> ${lead.frags}` : ' · LEADING'}`;
     this.set('score', score, () => (this.el.score!.innerHTML = score));
 
     // ---- Status: marked target, spawn protection ----
@@ -309,7 +311,7 @@ export class CombatHud {
 
     // ---- Death screen ----
     const dead = !me.alive;
-    const by = this.killer ? `FRAGGED BY <b>${this.killer}</b>${this.killerWeapon ? ` · ${this.killerWeapon}` : ''}` : `FRAGGED${this.killerWeapon ? ` BY ${this.killerWeapon.toUpperCase()}` : ''}`;
+    const by = this.killer ? `FRAGGED BY <b>${esc(this.killer)}</b>${this.killerWeapon ? ` · ${esc(this.killerWeapon)}` : ''}` : `FRAGGED${this.killerWeapon ? ` BY ${esc(this.killerWeapon.toUpperCase())}` : ''}`;
     const deadKey = dead ? `${by}|${me.deadT >= t.respawnDelay}` : '';
     this.set('dead', deadKey, () => {
       this.el.dead!.classList.toggle('show', dead);
@@ -332,9 +334,9 @@ export class CombatHud {
     const rows = ranked
       .map((f, i) => {
         const si = this.seat(f.id);
-        const who = si ? `<small>${si.role} · T${si.tier}</small>` : '';
+        const who = si ? `<small>${esc(si.role)} · T${si.tier}</small>` : '';
         const team = f.team >= 0 ? `<td style="color:${hex(fighterColor(f))}">${TEAM_NAMES[f.team]}</td>` : '';
-        return `<tr class="${f === me ? 'me' : ''}"><td>${i + 1}</td><td style="color:${hex(fighterColor(f))}">${f.name} ${who}</td>${team}${pts ? `<td>${Math.floor(pts[f.id]!)}</td>` : ''}<td>${f.frags}</td><td>${f.deaths}</td>${streak ? `<td>${f.streak}</td>` : ''}</tr>`;
+        return `<tr class="${f === me ? 'me' : ''}"><td>${i + 1}</td><td style="color:${hex(fighterColor(f))}">${esc(f.name)} ${who}</td>${team}${pts ? `<td>${Math.floor(pts[f.id]!)}</td>` : ''}<td>${f.frags}</td><td>${f.deaths}</td>${streak ? `<td>${f.streak}</td>` : ''}</tr>`;
       })
       .join('');
     const teamTh = ranked.some((f) => f.team >= 0) ? '<th>TEAM</th>' : '';
@@ -359,7 +361,7 @@ export class CombatHud {
       : '';
     if (obj && obj.mode === 'koth') {
       const h = obj.holder;
-      const who = h === -2 ? 'CONTESTED' : h === -1 ? 'OPEN' : h === me.id ? 'YOURS' : sys.fighters[h]!.name.toUpperCase();
+      const who = h === -2 ? 'CONTESTED' : h === -1 ? 'OPEN' : h === me.id ? 'YOURS' : esc(sys.fighters[h]!.name.toUpperCase());
       teams = `<span class="hill ${h === me.id ? 'mine' : ''}">HILL ${who} · YOU ${Math.floor(obj.points[me.id]!)} · MOVES ${Math.ceil(obj.moveT)}</span>`;
     }
     this.set('teams', teams, () => (this.el.teams!.innerHTML = teams));
@@ -399,7 +401,7 @@ export class CombatHud {
       let head: string;
       if (m.team) head = m.winner < 0 ? 'DRAW' : `${TEAM_NAMES[m.winner]} TEAM WINS${me.team === m.winner ? ' · VICTORY' : ''}`;
       else if (m.winner < 0) head = 'DRAW';
-      else head = m.winner === me.id ? 'VICTORY' : `${sys.fighters[m.winner]!.name} WINS`;
+      else head = m.winner === me.id ? 'VICTORY' : `${esc(sys.fighters[m.winner]!.name)} WINS`;
       const place = ranked.indexOf(me) + 1;
       const sub = m.team ? `${TEAM_NAMES[0]} ${m.teamScores[0]} · ${m.teamScores[1]} ${TEAM_NAMES[1]}` : `You placed ${ordinal(place)} of ${ranked.length}`;
       res = `<h1>${head}</h1><h2>${sub}</h2>${this.table(ranked, me, false)}<div class="hint">${ready ? 'FIRE / ENTER: REMATCH · G: NEW ARENA' : ''}</div>`;

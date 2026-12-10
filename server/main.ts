@@ -41,6 +41,9 @@ const http = createServer((req, res) => {
   res.writeHead(404);
   res.end();
 });
+http.requestTimeout = 10_000;
+http.headersTimeout = 5_000;
+http.keepAliveTimeout = 5_000;
 
 // Small messages only: inputs are ~50 bytes, control messages a few hundred.
 const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 4096, perMessageDeflate: false });
@@ -57,7 +60,15 @@ function wrap(ws: WebSocket): Link {
       ws.close();
     },
   };
+  let winStart = Date.now();
+  let winCount = 0;
   ws.on('message', (data, isBinary) => {
+    const now = Date.now();
+    if (now - winStart >= 1000) {
+      winStart = now;
+      winCount = 0;
+    }
+    if (++winCount > 240) return;
     if (isBinary) {
       const buf = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
       link.onMessage?.(new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength));

@@ -128,9 +128,14 @@ export class SeedScreen {
     this.input.value = cur.seed;
     this.mode.value = cur.mode;
     this.theme.value = cur.theme ?? '';
-    this.recent.innerHTML = recentSeeds()
-      .map((s) => `<button data-a="recent">${s}</button>`)
-      .join('');
+    this.recent.replaceChildren(
+      ...recentSeeds().map((s) => {
+        const b = document.createElement('button');
+        b.dataset.a = 'recent';
+        b.textContent = s;
+        return b;
+      }),
+    );
     this.status.textContent = '';
     this.input.focus();
     this.input.select();

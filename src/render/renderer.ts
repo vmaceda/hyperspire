@@ -38,6 +38,9 @@ export class Renderer {
   private height = 1;
   private appliedKey = '';
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  contextLost = false;
+  onContextLost?: () => void;
+  onContextRestored?: () => void;
 
   /** Draw calls and triangles of the last frame (captured before the composer resets them). */
   readonly stats = { calls: 0, triangles: 0, geometries: 0, textures: 0, pixelRatio: 1, width: 0, height: 0 };
@@ -59,6 +62,18 @@ export class Renderer {
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), t.bloomStrength, 0.4, 0.85);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+
+    this.gl.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.contextLost = true;
+      this.onContextLost?.();
+    });
+    this.gl.domElement.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.appliedKey = '';
+      this.resize();
+      this.onContextRestored?.();
+    });
 
     this.resize();
   }
@@ -90,6 +105,7 @@ export class Renderer {
   }
 
   render(pose: CameraPose): void {
+    if (this.contextLost) return;
     this.resize();
     // Our FOV setting is horizontal (shooter convention); three.js wants vertical.
     const hfov = ((this.t.fov + pose.fovKick) * Math.PI) / 180;
@@ -136,6 +152,18 @@ export class Renderer {
     const sun = new THREE.DirectionalLight(0xffffff, 1.4);
     sun.position.set(30, 60, 20);
     this.scene.add(sun);
+  }
+
+  /**
+   * Release offscreen post-processing render targets when backgrounded
+   * (Android TRIM_MEMORY_UI_HIDDEN / Play Console memory limits).
+   * The next render() call calls resize() to reallocate at full resolution.
+   */
+  releaseBackgroundMemory(): void {
+    this.appliedKey = '';
+    this.composer.setPixelRatio(1);
+    this.composer.setSize(1, 1);
+    this.bloom.resolution.set(1, 1);
   }
 
   /** Remove and dispose everything in the scene (used when the seed changes). */

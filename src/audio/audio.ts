@@ -69,6 +69,16 @@ export class AudioEngine {
     return this.ctx?.state === 'running';
   }
 
+  /** Suspend audio when backgrounded to release audio buffers/battery. */
+  suspend(): void {
+    if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => undefined);
+  }
+
+  /** Resume audio when returning to the foreground. */
+  resume(): void {
+    if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+  }
+
   /** Update listener pose and volumes once per frame. */
   listener(x: number, y: number, z: number, yaw: number, pitch: number): void {
     const ctx = this.ctx;

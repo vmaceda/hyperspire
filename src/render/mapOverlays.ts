@@ -141,6 +141,19 @@ export class ItemsView {
       if (!m.userData.crown) m.position.y += Math.sin(time * 2.4 + m.position.x) * 0.002;
     }
   }
+
+  dispose(): void {
+    const geos = new Set<THREE.BufferGeometry>();
+    const mats = new Set<THREE.Material>();
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) geos.add(m.geometry);
+      if (Array.isArray(m.material)) m.material.forEach((x) => mats.add(x));
+      else if (m.material) mats.add(m.material);
+    });
+    for (const g of geos) g.dispose();
+    for (const m of mats) m.dispose();
+  }
 }
 
 export interface OverlayFlags {
@@ -216,4 +229,13 @@ export class DebugOverlays {
     this.sightlines.visible = f.sightlines;
   }
 
+  dispose(): void {
+    this.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      m.geometry?.dispose();
+      const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else mat?.dispose();
+    });
+  }
 }
